@@ -33,9 +33,12 @@ mark{background:none;color:var(--accent)}
 figure{margin:0}
 figcaption{font-weight:600;margin-bottom:8px}
 figure p{font-size:15px}
+table{border-collapse:collapse;width:100%;margin-bottom:12px;font-size:16px}
+th{text-align:left;font-weight:500;color:var(--dim)}
+th,td{padding:7px 12px 7px 0;border-bottom:1px solid var(--line)}
 #drawn{max-width:300px}
 #drawn svg{display:block;width:100%;height:auto}
 dl{margin:0 0 18px;max-width:760px}
-dl div{display:grid;grid-template-columns:90px 1fr;gap:12px;padding:7px 0}
+dl div{display:grid;grid-template-columns:104px 1fr;gap:12px;padding:7px 0}
 dd{margin:0;color:var(--dim)}
 @media (max-width:820px){.trio{grid-template-columns:1fr}}

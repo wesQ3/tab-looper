@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>tab-looper: a walkthrough with Greensleeves</title>
-<meta name="description" content="See how tab-looper turns a recording and a guitar tab into a looping practice page, and try the finished Greensleeves page.">
+<meta name="description" content="See how tab-looper turns a recording into a looping guitar practice page, and try the finished Greensleeves page.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fira+Mono:wght@400;500&family=Fira+Sans:wght@400;500;600;700&display=swap">
@@ -25,18 +25,18 @@
     <li><button type="button" data-bar="0" data-len="0" data-rate="1">Hear it all</button><span>The whole tune at full speed, 24 bars.</span></li>
     <li><button type="button" data-bar="0" data-len="1" data-rate="0.5">Loop one bar</button><span>Bar 1 at 50%. Watch the chord box for where each finger goes.</span></li>
     <li><button type="button" data-bar="0" data-len="2" data-rate="0.65">Join two bars</button><span>Bars 1 and 2 at 65%, to practise the change to G.</span></li>
-    <li><button type="button" data-bar="6" data-len="2" data-rate="0.65">Work on the hard part</button><span>Bars 7 and 8, where the melody drops to string 4.</span></li>
+    <li><button type="button" data-bar="6" data-len="2" data-rate="0.65">Work on the hard part</button><span>Bars 7 and 8, where the melody drops to string 4 and the bass walks.</span></li>
     <li><button type="button" data-bar="0" data-len="4" data-rate="0.8">Play a full line</button><span>Bars 1 to 4 at 80%. Go to 100% when it feels easy.</span></li>
   </ol>
   <iframe id="demo" src="looper/index.html" title="Greensleeves practice looper" allow="autoplay"></iframe>
   <p class="after"><a href="looper/index.html">Open the looper on its own page</a></p>
   <h3>About “Load the song”</h3>
-  <p>The guitar you hear is generated from the tab. The recording it was timed to is not on this site, and tab-looper never puts one in the pages it builds. If you have the same recording, <b>Load the song</b> plays it from your device without uploading it, and <b>The song</b> and <b>Both</b> switch on. A different version of Greensleeves will not line up, because the bars follow this recording's timing.</p>
+  <p>The guitar you hear is generated from the song file described below. The recording it was timed to is not on this site, and tab-looper never puts one in the pages it builds. If you have the same recording, <b>Load the song</b> plays it from your device without uploading it, and <b>The song</b> and <b>Both</b> switch on. A different version of Greensleeves will not line up, because the bars follow this recording's timing.</p>
 </section>
 
 <section aria-labelledby="made">
   <h2 id="made">How it was made</h2>
-  <p>It started with two files: a 51-second recording and a plain text tab.</p>
+  <p>It started with one file: a 51-second recording of the tune.</p>
 
   <h3>1. Measure the recording</h3>
   <pre><code>tab-looper analyse greensleeves.opus</code></pre>
@@ -49,40 +49,44 @@ Bar 1 at 1.18 s   35 bars   tuning -1 cents   steady tempo   <mark>beat 1 confid
 Bar 1 at 0.47 s   23 bars   tuning -1 cents   steady tempo   <mark>beat 1 confidence 1.49x</mark></code></pre>
   <p>Bar 1 moved from 1.18 s to 0.47 s, just after the tune's one-note pickup.</p>
 
-  <h3>2. Compare the report with the tab</h3>
-  <pre class="out"><code>Verse 1  0:00.5  bars 1-8  -12.3 dB
-   | Am | Em? | Am | E |
-   | Em? | Em? | Em? | Em? |
-
-Chorus  0:34.4  bars 17-23  -12.5 dB
-   | C | Em? | Am | E |
-   | C | Em? | E? |</code></pre>
-  <p>A question mark is a close call. The tab has G wherever the first line of each section shows <code>Em?</code>, so the tab wins. The report also settles the order: the recording plays the first two lines of the tab twice, then the last two. It ends just before the final bar is complete, so the report counts 23 bars and the song file has 24.</p>
+  <h3>2. Read the chords</h3>
+  <p>Measured in six, many chords came back with a question mark, which means a close call. Often that is because the chord changes halfway through the bar. Counting in threes measures each half on its own:</p>
+  <pre><code>tab-looper analyse greensleeves.opus --meter 3 -o halves.json</code></pre>
+  <pre class="out"><code>A  0:00.5  bars 1-8  -12.5 dB
+   | Am | C | Bm? | Em |
+   | Am | C | E | E |
+   close calls: bar 3 Bm or G</code></pre>
+  <p>Two of these make one bar of six, so the first line is Am to C, G to Em, Am with C in the bass, then E. The <code>Bm?</code> is the G: its lowest notes are G and B.</p>
+  <p>The same eight bars play twice, followed by an eight-bar chorus. The recording ends just before the last bar is complete, so the report counts 23 bars and the song file has 24.</p>
 
   <h3>3. Start the song file</h3>
   <pre><code>tab-looper new analysis.json --title "Greensleeves" -o song.json</code></pre>
   <p>This fills in the tempo, the time of bar 1 and a list of bars with the measured chords. The parts are yours to write.</p>
 
   <h3>4. Write the parts</h3>
-  <p>Each bar of tab becomes one line of text, with one step for each count. Here is bar 1:</p>
+  <p>tab-looper measures timing and chords, but it doesn't transcribe notes. For this page, a separate script listened for the pitches that start on each count, and bars that repeat were compared with each other. Each bar then becomes one line of text, with one step for each count. Here is bar 1:</p>
   <div class="trio">
     <figure>
-      <figcaption>The tab</figcaption>
-      <pre><code>   Am    C
-e|-------0--1--0--|
-B|-1--3-----------|
-G|-2--------------|
-D|-2--------------|
-A|-0--2--3--------|
-E|----------------|</code></pre>
+      <figcaption>In the recording</figcaption>
+      <table>
+        <thead><tr><th scope="col">Count</th><th scope="col">Notes that start</th></tr></thead>
+        <tbody>
+          <tr><td>1</td><td>A, E, C</td></tr>
+          <tr><td>3</td><td>D</td></tr>
+          <tr><td>4</td><td>C, E, C, E</td></tr>
+          <tr><td>5½</td><td>F</td></tr>
+          <tr><td>6</td><td>E</td></tr>
+        </tbody>
+      </table>
+      <p>Lowest note first. The top notes are the tune.</p>
     </figure>
     <figure>
       <figcaption>The song file</figcaption>
       <pre><code>{"chord": "Am|C",
- "play": "50+42+32+21
+ "play": "50+42+21
           -
-          52+23
-          53+10
+          23
+          53+42+21+10
           -/11
           10"}</code></pre>
       <p>Shown on six lines to match the six counts. In the file, <code>play</code> is a single line.</p>
@@ -94,13 +98,12 @@ E|----------------|</code></pre>
   </div>
   <dl>
     <div><dt><code>50</code></dt><dd>String 5, open. The string comes first, then the fret.</dd></div>
-    <div><dt><code>52+23</code></dt><dd>Two strings together.</dd></div>
+    <div><dt><code>50+42+21</code></dt><dd>Three strings together.</dd></div>
     <div><dt><code>-</code></dt><dd>Let it ring.</dd></div>
     <div><dt><code>-/11</code></dt><dd>Split the count in two: ring, then string 1 fret 1. This is the skipping rhythm between counts 5 and 6.</dd></div>
     <div><dt><code>Am|C</code></dt><dd>Two chords share the bar evenly.</dd></div>
   </dl>
-  <p>The tab doesn't give the rhythm. That came from the recording, by checking when each note of the tune starts.</p>
-  <p>The G bars use only strings 6, 3 and 2, so the song file has its own G shape that shows just those. The two verses are the same part. It is written once and listed twice in the playing order.</p>
+  <p>The song file can hold its own chord shapes. This one adds a G that shows only the strings the part uses, and an Am with C in the bass. The two verses are the same part, written once and listed twice in the playing order.</p>
   <p><a href="looper/song.json">See the whole song file</a> or <a href="https://github.com/wesQ3/tab-looper/blob/main/docs/song-format.md">read the notation guide</a>.</p>
 
   <h3>5. Check and build</h3>
