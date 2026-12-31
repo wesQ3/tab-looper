@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>tab-looper: a walkthrough with Greensleeves</title>
+<meta name="description" content="See how tab-looper turns a recording and a guitar tab into a looping practice page, and try the finished Greensleeves page.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fira+Mono:wght@400;500&family=Fira+Sans:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="walkthrough.css">
+</head>
+<body>
+<main>
+<header>
+  <h1>Turn a recording into a guitar practice page</h1>
+  <p class="lead">tab-looper measures a recording, fits a guitar part to it, and builds a page that loops the song with chord boxes and tab. Here it is with <i>Greensleeves</i>: first the finished page to play with, then how it was made.</p>
+  <p><a href="https://github.com/wesQ3/tab-looper">Get tab-looper on GitHub</a></p>
+</header>
+
+<section aria-labelledby="try">
+  <h2 id="try">Try the practice page</h2>
+  <p>Pick a step and the looper below sets itself up and starts playing. You can also use its own controls at any time.</p>
+  <ol class="steps" id="steps">
+    <li><button type="button" data-bar="0" data-len="0" data-rate="1">Hear it all</button><span>The whole tune at full speed, 24 bars.</span></li>
+    <li><button type="button" data-bar="0" data-len="1" data-rate="0.5">Loop one bar</button><span>Bar 1 at 50%. Watch the chord box for where each finger goes.</span></li>
+    <li><button type="button" data-bar="0" data-len="2" data-rate="0.65">Join two bars</button><span>Bars 1 and 2 at 65%, to practise the change to G.</span></li>
+    <li><button type="button" data-bar="6" data-len="2" data-rate="0.65">Work on the hard part</button><span>Bars 7 and 8, where the melody drops to string 4.</span></li>
+    <li><button type="button" data-bar="0" data-len="4" data-rate="0.8">Play a full line</button><span>Bars 1 to 4 at 80%. Go to 100% when it feels easy.</span></li>
+  </ol>
+  <iframe id="demo" src="looper/index.html" title="Greensleeves practice looper" allow="autoplay"></iframe>
+  <p class="after"><a href="looper/index.html">Open the looper on its own page</a></p>
+  <h3>About “Load the song”</h3>
+  <p>The guitar you hear is generated from the tab. The recording it was timed to is not on this site, and tab-looper never puts one in the pages it builds. If you have the same recording, <b>Load the song</b> plays it from your device without uploading it, and <b>The song</b> and <b>Both</b> switch on. A different version of Greensleeves will not line up, because the bars follow this recording's timing.</p>
+</section>
+
+<section aria-labelledby="made">
+  <h2 id="made">How it was made</h2>
+  <p>It started with two files: a 51-second recording and a plain text tab.</p>
+
+  <h3>1. Measure the recording</h3>
+  <pre><code>tab-looper analyse greensleeves.opus</code></pre>
+  <pre class="out"><code>Length 0:51.1   170.00 bpm   4 beats a bar   G major / E minor (sounding)
+Bar 1 at 1.18 s   35 bars   tuning -1 cents   steady tempo   <mark>beat 1 confidence 1.02x</mark></code></pre>
+  <p>A confidence near 1x means beat 1 was a guess. tab-looper assumes four beats a bar, and Greensleeves is counted in six, so tell it:</p>
+  <pre><code>tab-looper analyse greensleeves.opus --meter 6 \
+  --sections "Verse 1:1-8,Verse 2:9-16,Chorus:17-23" -o analysis.json</code></pre>
+  <pre class="out"><code>Length 0:51.1   170.00 bpm   6 beats a bar   G major / E minor (sounding)
+Bar 1 at 0.47 s   23 bars   tuning -1 cents   steady tempo   <mark>beat 1 confidence 1.49x</mark></code></pre>
+  <p>Bar 1 moved from 1.18 s to 0.47 s, just after the tune's one-note pickup.</p>
+
+  <h3>2. Compare the report with the tab</h3>
+  <pre class="out"><code>Verse 1  0:00.5  bars 1-8  -12.3 dB
+   | Am | Em? | Am | E |
+   | Em? | Em? | Em? | Em? |
+
+Chorus  0:34.4  bars 17-23  -12.5 dB
+   | C | Em? | Am | E |
+   | C | Em? | E? |</code></pre>
+  <p>A question mark is a close call. The tab has G wherever the first line of each section shows <code>Em?</code>, so the tab wins. The report also settles the order: the recording plays the first two lines of the tab twice, then the last two. It ends just before the final bar is complete, so the report counts 23 bars and the song file has 24.</p>
+
+  <h3>3. Start the song file</h3>
+  <pre><code>tab-looper new analysis.json --title "Greensleeves" -o song.json</code></pre>
+  <p>This fills in the tempo, the time of bar 1 and a list of bars with the measured chords. The parts are yours to write.</p>
+
+  <h3>4. Write the parts</h3>
+  <p>Each bar of tab becomes one line of text, with one step for each count. Here is bar 1:</p>
+  <div class="trio">
+    <figure>
+      <figcaption>The tab</figcaption>
+      <pre><code>   Am    C
+e|-------0--1--0--|
+B|-1--3-----------|
+G|-2--------------|
+D|-2--------------|
+A|-0--2--3--------|
+E|----------------|</code></pre>
+    </figure>
+    <figure>
+      <figcaption>The song file</figcaption>
+      <pre><code>{"chord": "Am|C",
+ "play": "50+42+32+21
+          -
+          52+23
+          53+10
+          -/11
+          10"}</code></pre>
+      <p>Shown on six lines to match the six counts. In the file, <code>play</code> is a single line.</p>
+    </figure>
+    <figure>
+      <figcaption>The practice page</figcaption>
+      <div id="drawn" role="img" aria-label="Chord boxes for A minor and C above one bar of tab"></div>
+    </figure>
+  </div>
+  <dl>
+    <div><dt><code>50</code></dt><dd>String 5, open. The string comes first, then the fret.</dd></div>
+    <div><dt><code>52+23</code></dt><dd>Two strings together.</dd></div>
+    <div><dt><code>-</code></dt><dd>Let it ring.</dd></div>
+    <div><dt><code>-/11</code></dt><dd>Split the count in two: ring, then string 1 fret 1. This is the skipping rhythm between counts 5 and 6.</dd></div>
+    <div><dt><code>Am|C</code></dt><dd>Two chords share the bar evenly.</dd></div>
+  </dl>
+  <p>The tab doesn't give the rhythm. That came from the recording, by checking when each note of the tune starts.</p>
+  <p>The G bars use only strings 6, 3 and 2, so the song file has its own G shape that shows just those. The two verses are the same part. It is written once and listed twice in the playing order.</p>
+  <p><a href="looper/song.json">See the whole song file</a> or <a href="https://github.com/wesQ3/tab-looper/blob/main/docs/song-format.md">read the notation guide</a>.</p>
+
+  <h3>5. Check and build</h3>
+  <pre><code>tab-looper check song.json</code></pre>
+  <pre class="out"><code>Greensleeves: 2 parts, 24 bars, 0.47 s to 51.30 s. No mistakes found.</code></pre>
+  <p>If a bar has a mistake, <code>check</code> names the part and the bar. Then build the page and open it:</p>
+  <pre><code>tab-looper build song.json -o site
+tab-looper serve site</code></pre>
+  <p>The <code>site</code> folder holds <code>index.html</code> and <code>guitar.mp3</code>. Put them on any web host. The looper on this page is those two files, unchanged.</p>
+</section>
+
+<section aria-labelledby="own">
+  <h2 id="own">Try it on your computer</h2>
+  <p>You need Python 3.10 or later and <a href="https://ffmpeg.org">ffmpeg</a>.</p>
+  <pre><code>git clone https://github.com/wesQ3/tab-looper
+cd tab-looper
+pip install .</code></pre>
+  <p>No recording handy? The package can write an original demo song with its own recording, so you can try <b>Load the song</b> too:</p>
+  <pre><code>tab-looper demo demo
+tab-looper build demo/song.json -o site
+tab-looper serve site</code></pre>
+  <p>Open the address it prints, choose <b>Load the song</b> and pick <code>demo/recording.mp3</code>. The <a href="https://github.com/wesQ3/tab-looper#readme">README</a> covers other tunings, drifting tempos and what the tool can't do.</p>
+</section>
+</main>
+<script src="walkthrough.js"></script>
+</body>
+</html>

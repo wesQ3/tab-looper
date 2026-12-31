@@ -1,0 +1,8 @@
+# Recordings stay on your own computer. The generated guitar track is the one exception.
+*.mp3
+*.wav
+*.m4a
+*.flac
+*.opus
+*.ogg
+!looper/guitar.mp3

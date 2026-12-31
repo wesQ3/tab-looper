@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Greensleeves practice looper</title>
+<meta name="claude:search" content="A practice looper for Greensleeves. You load your own copy of the song from your device; the page loops short sections, slows them down and moves chord boxes and tab in time. A guitar track can play along or alone.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{color-scheme:dark;--ground:#2b1d2e;--card:#3b2a3f;--ink:#f3e9ee;--dim:#c9b8c8;--accent:#ff7352;--now:#93dbd3;--font:Fira Sans, system-ui, sans-serif}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--ground);color:var(--ink);font:16px/1.5 var(--font);overflow-x:clip}
+main{max-width:1240px;margin:0 auto;padding:16px}
+h1{font-size:clamp(28px,5vw,44px);line-height:1.05;margin:4px 0 6px;overflow-wrap:anywhere}
+p{margin:0 0 10px;color:var(--dim);max-width:66ch}
+button,select,.file{font:600 16px/1 var(--font);min-height:44px;border:0;border-radius:10px;background:var(--card);color:var(--ink);padding:0 14px;cursor:pointer;max-width:100%}
+button[aria-pressed=true]{background:var(--ink);color:var(--ground)}
+button:disabled{opacity:.45;cursor:default}
+:focus-visible,.file:focus-within{outline:3px solid var(--now);outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+.lab{color:var(--dim);width:64px}
+.file{display:inline-flex;align-items:center;background:var(--accent);color:var(--ground)}
+.file input{position:absolute;opacity:0;width:1px;height:1px}
+#fn{color:var(--now);overflow-wrap:anywhere}
+#where{display:flex;justify-content:space-between;gap:12px;font-weight:600;font-size:18px}
+#pos{color:var(--now);flex:none}
+#stage{display:grid;grid-template-columns:repeat(var(--n,4),minmax(0,1fr));margin:6px 0}
+#stage svg{width:100%;height:auto;display:block}
+#play{background:var(--accent);color:var(--ground);min-width:110px}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fira+Sans:wght@400;500;600;700&amp;display=swap">
+</head><body><main id="looper"></main>
+<script>
+// Chord boxes and tab as SVG strings. createDiagram(theme, beats, perBeat).column(bar, active, eventIndex, hit)
+function createDiagram(theme, beats, perBeat) {
+  const c = theme, slots = beats * perBeat;
+  const W = 445, H = 790, TY = 490, TS = 40, X0 = 30;
+  const SW = slots > 1 ? Math.min(74, 424 / slots) : 0;            // room for one step
+  const small = Math.min(1, SW / 46);                              // shrink digits when steps are tight
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, q => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[q]));
+  const text = (x, y, s, t, o = {}) => `<text x="${x}" y="${y}" font-size="${s}" font-family="${c.font}" font-weight="${o.w || 500}" fill="${o.c || c.ink}" text-anchor="${o.a || 'start'}">${esc(t)}</text>`;
+  const rect = (x, y, w, h, f, r = 0) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="${f}"/>`;
+  const line = (a, b, d, e, s, w = 2) => `<line x1="${a}" y1="${b}" x2="${d}" y2="${e}" stroke="${s}" stroke-width="${w}" stroke-linecap="round"/>`;
+  // Step number (fractions allowed) to x. The last step stretches so the playhead meets the next bar.
+  const stepX = s => s <= slots - 1 ? X0 + s * SW : X0 + (slots - 1) * SW + (s - slots + 1) * (W - (slots - 1) * SW);
+
+  // sh: {fr, fg}. over: {string: {f, fg, opt}} where a finger is away from the shape. hit: notes sounding now.
+  function box(x, y, sh, k, lit, over = {}, hit = []) {
+    const top = Math.max(...sh.fr), base = top > 4 ? Math.min(...sh.fr.filter(f => f > 0)) - 1 : 0;
+    const used = [...sh.fr, ...Object.values(over).map(v => v.f)].map(f => f - base);
+    const rows = Math.min(6, Math.max(4, ...used)), sp = 50 * k, fh = 280 * k / rows, dotR = Math.min(23, 86 / rows + 1.5) * k;
+    const ink = lit ? c.ground : c.ink, ln = lit ? c.litLine : c.line, opt = lit ? c.litAccent : c.accent, now = lit ? c.litNow : c.now;
+    const h = {}; hit.forEach(n => h[n.s] = n);
+    let o = '';
+    for (let f = 0; f <= rows; f++) o += line(x, y + f * fh, x + 5 * sp, y + f * fh, f || base ? ln : ink, f || base ? 2 : Math.max(4, 9 * k));
+    if (base) o += text(x - 30 * k, y + fh * .5 + 9 * k, 26 * k, base + 1, { a: 'end', w: 600, c: ink });
+    for (let i = 0; i < 6; i++) {
+      const q = h[6 - i];
+      o += line(x + i * sp, y, x + i * sp, y + rows * fh, q ? (q.opt ? opt : now) : ln, q ? 7 * Math.sqrt(k) : 2 + (5 - i) * .35);
+    }
+    const bar = sh.fg.map((g, i) => g === 1 && sh.fr[i] > 0 ? i : -1).filter(i => i >= 0);
+    if (bar.length > 1) o += rect(x + bar[0] * sp - 12 * k, y + (sh.fr[bar[0]] - base - .5) * fh - 12 * k, (bar.at(-1) - bar[0]) * sp + 24 * k, 24 * k, ln, 12 * k);
+    for (let i = 0; i < 6; i++) {
+      const s = 6 - i, X = x + i * sp, v = over[s], b = sh.fr[i];
+      const dot = (f, n, col) => {
+        const Y = y + (Math.max(.5, Math.min(rows, f - base)) - .5) * fh;
+        return `<circle cx="${X}" cy="${Y}" r="${dotR}" fill="${col}"/>` + text(X, Y + dotR * .48, dotR * 1.35, n || '', { a: 'middle', w: 700, c: lit ? c.lit : c.ground });
+      };
+      const open = col => `<circle cx="${X}" cy="${y - 24 * k}" r="${10 * k}" fill="none" stroke="${col}" stroke-width="${3.4 * k}"/>`;
+      if (v && v.f !== b) {
+        if (v.f === 0) o += open(v.opt ? opt : ink);
+        else { if (b > 0 && b < v.f) o += dot(b, sh.fg[i], ln); o += dot(v.f, v.fg, v.opt ? opt : ink); }
+      } else if (b < 0) o += line(X - 9 * k, y - 33 * k, X + 9 * k, y - 15 * k, ln, 3 * k) + line(X + 9 * k, y - 33 * k, X - 9 * k, y - 15 * k, ln, 3 * k);
+      else if (b === 0) o += open(h[s] ? now : ink);
+      else o += dot(b, sh.fg[i], h[s] && !h[s].opt ? now : ink);
+    }
+    return o;
+  }
+
+  function stepLabel(i) {
+    const b = Math.floor(i / perBeat), r = i % perBeat;
+    return r === 0 ? b + 1 : perBeat === 2 ? '&' : perBeat === 4 ? ['', 'e', '&', 'a'][r] : '·';
+  }
+
+  // bar: {shapes, n, ev}. Draws a 445 x 790 column: chord box above its bar of tab.
+  function column(bar, lit, k = -1, hit = false) {
+    const ink = lit ? c.ground : c.ink, e = k >= 0 ? bar.ev[k] : null, notes = e && hit ? e.notes : [], many = bar.shapes.length;
+    const patch = lit ? c.tabLit : c.ground, D = 35 * Math.max(.62, small);
+    let o = rect(8, 0, W - 16, 440, lit ? c.lit : c.card, 18);
+    if (many > 1) {
+      const names = bar.shapes.map(s => s.name).join(' → '), room = (W - 45) / many, z = Math.min(.62, room / 320);
+      o += text(W / 2, 62, Math.min(50, 760 / names.length), names, { w: 700, c: ink, a: 'middle' });
+      bar.shapes.forEach((s, i) => { const on = e && e.si === i; o += box(22 + room * i + (room - 250 * z) / 2, 170, s, z, lit, on ? e.ov : {}, on ? notes : []); });
+    } else {
+      o += text(30, 66, 58, bar.shapes[0].name, { w: 700, c: ink }) + text(W - 32, 62, 30, 'bar ' + bar.n, { a: 'end', c: lit ? c.litDim : c.dim });
+      o += box(98, 132, bar.shapes[0], 1, lit, e ? e.ov : {}, notes);
+    }
+    if (lit) o += rect(8, 446, W - 8, 336, c.tabLit, 10);
+    for (let i = 0; i < 6; i++) o += line(8, TY + i * TS, W + 8, TY + i * TS, c.line);
+    o += line(8, TY, 8, TY + 5 * TS, c.ink, 3);
+    for (let i = 0; i < slots; i++) { const m = i % perBeat; o += text(stepX(i), 772, m ? 26 : 30, stepLabel(i), { a: 'middle', c: m ? c.dim : c.ink, w: m ? 400 : 700 }); }
+    bar.ev.forEach((v, j) => {
+      const X = X0 + v.t * SW, on = lit && j === k && hit;
+      if (v.kind === 'tap') {
+        for (let i = 0; i < 6; i++) o += rect(X - 11, TY + i * TS - 14, 22, 28, patch) + text(X, TY + i * TS + 11, 30, '×', { a: 'middle', w: 700, c: on ? c.now : c.dim });
+        o += text(X, 733, 26 * small, 'tap', { a: 'middle', c: on ? c.now : c.ink, w: 600 });
+        return;
+      }
+      const tied = v.notes.some(n => n.art === 'h' || n.art === 'p');
+      v.notes.forEach(n => {
+        const Y = TY + (n.s - 1) * TS, w = (String(n.f).length > 1 ? 40 : 26) * Math.max(.62, small);
+        o += on ? rect(X - w / 2 - 2, Y - 19, w + 4, 38, n.opt ? c.accent : c.now, 7) : rect(X - w / 2, Y - 17, w, 34, patch);
+        o += text(X, Y + D * .35, D, n.f, { a: 'middle', w: 700, c: on ? c.ground : n.opt ? c.accent : c.ink });
+        if (n.art === 'h' || n.art === 'p') o += text(X - SW / 4, Y - 12, 25, n.art, { a: 'middle', w: 600, c: n.opt ? c.accent : c.ink });
+      });
+      if (v.notes.some(n => n.art === 'm')) o += text(X, 470, 20 * small, 'mute', { a: 'middle', w: 600, c: c.dim });
+      const col = on ? c.now : v.notes.every(n => n.opt) ? c.accent : c.ink;
+      if (v.kind === 'down' || v.kind === 'up') {
+        const dn = v.kind === 'down', y1 = dn ? 712 : 738, y2 = dn ? 738 : 712, w = v.acc ? 6 : 3.5, m = dn ? -9 : 9;
+        o += line(X, y1, X, y2, col, w) + line(X, y2, X - 9, y2 + m, col, w) + line(X, y2, X + 9, y2 + m, col, w);
+      } else if (!tied || v.notes.length > 1) {
+        const l = [...new Set(v.notes.filter(n => n.art !== 'h' && n.art !== 'p').map(n => n.s > 3 ? 'p' : 'aami'[n.s] || 'a'))].join('');
+        o += text(X, 736, 28 * small, l, { a: 'middle', w: 600, c: col });
+      }
+    });
+    return o;
+  }
+  return { W, H, column, stepX, slots };
+}
+
+// The practice looper. mountLooper(rootElement, data) builds the controls and keeps sound and diagrams together.
+// The listener's own recording is opened from their device as a blob: URL. Nothing is uploaded.
+function mountLooper(root, data) {
+  const dia = createDiagram(data.theme, data.beats, data.perBeat), T = data.times, N = data.order.length, slots = dia.slots;
+  const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+  const row = (label, ...kids) => { const r = el('div', { className: 'row' }); if (label) r.append(el('span', { className: 'lab', textContent: label })); r.append(...kids); return r; };
+  const btn = (id, label, fn) => el('button', { id, type: 'button', textContent: label, onclick: fn });
+
+  // ---- state. Positions are seconds since bar 1.
+  const len0 = T[N] - T[0];
+  let source = data.guitar ? 'guitar' : 'song', rate = 1, len = Math.min(4, N), start = 0, nudge = 0;
+  let loaded = false, playing = false, hold = 0, rest = 0, ask = 0;
+  const guitar = el('audio', { preload: 'auto' }), song = el('audio', { preload: 'auto' });
+  if (data.guitar) guitar.src = data.guitar;
+  for (const a of [guitar, song]) { a.preservesPitch = true; a.webkitPreservesPitch = true; }
+  const lead = () => source === 'guitar' ? guitar : song;
+  const offset = () => T[0] + nudge / 1000;
+  const barTime = b => T[Math.max(0, Math.min(N, b))] - T[0];
+  const now = () => source === 'guitar' ? guitar.currentTime : loaded ? song.currentTime - offset() : rest;
+  function locate(t) {                                              // seconds to {bar, step}; bars may differ in length
+    t = Math.max(0, Math.min(len0 - 1e-4, t));
+    let a = 0, b = N;
+    while (b - a > 1) { const m = (a + b) >> 1; if (barTime(m) <= t) a = m; else b = m; }
+    return { bar: a, step: (t - barTime(a)) / (barTime(a + 1) - barTime(a)) * slots };
+  }
+
+  // ---- layout
+  const status = el('span', { id: 'fn', role: 'status', textContent: 'No song loaded' });
+  const file = el('input', { type: 'file', id: 'song', accept: 'audio/*,.mp3,.m4a,.wav,.flac,.ogg' });
+  const sec = el('span', { id: 'sec' }), pos = el('span', { id: 'pos' }), stage = el('div', { id: 'stage' });
+  stage.setAttribute('role', 'img'); stage.setAttribute('aria-label', 'Chord boxes and tab for the current bars');
+  const play = btn('play', 'Play', () => playing ? stop() : go());
+  const pick = el('select', { id: 'pick', onchange: () => to(+pick.value) }); pick.setAttribute('aria-label', 'Section');
+  const nud = el('span', { id: 'nud', textContent: '0 ms' });
+  const groups = {};
+  function group(name, items, get, set) {
+    groups[name] = { get, b: items.map(([v, l]) => { const b = btn(name + '-' + v, l, () => { set(v); ui(); }); b.dataset.v = v; return b; }) };
+    return groups[name].b;
+  }
+  const title = data.title + ' practice looper';
+  root.append(
+    el('h1', { textContent: title }),
+    el('p', { textContent: (data.artist ? 'By ' + data.artist + '. ' : '') + 'Load your copy of the song to loop it with the diagrams. It plays from your device and is not uploaded.' + (data.guitar ? ' The guitar works without it.' : '') }),
+    row('', el('label', { className: 'file' }, file, 'Load the song'), status),
+    el('div', { id: 'where' }, sec, pos), stage,
+    row('', play, btn('rew', 'Back to loop start', () => { seek(start); draw(); })),
+    ...(data.guitar ? [row('Hear', ...group('source', [['guitar', 'Our guitar'], ['song', 'The song'], ['both', 'Both']], () => source, setSource))] : []),
+    row('Speed', ...group('rate', [['0.5', '50%'], ['0.65', '65%'], ['0.8', '80%'], ['1', '100%']], () => String(rate), v => { rate = +v; guitar.playbackRate = song.playbackRate = rate; })),
+    row('Loop', ...group('len', [['1', '1 bar'], ['2', '2 bars'], ['4', '4 bars'], ['8', '8 bars'], ['0', 'Play through']], () => String(len), setLength)),
+    row('Start at', pick, btn('bb', '1 bar back', () => to(start - 1)), btn('bf', '1 bar on', () => to(start + 1))),
+    row('Nudge', btn('nl', 'Earlier', () => shift(-20)), btn('nr', 'Later', () => shift(20)), nud),
+    el('p', { textContent: `Use Nudge if your copy has a different lead-in: it moves bar 1, which is set at ${Math.floor(T[0] / 60)}:${(T[0] % 60).toFixed(1).padStart(4, '0')}.` }),
+    ...(data.notes || []).map(t => el('p', { textContent: t })));
+
+  // ---- segments: every section start, and halfway points of long ones
+  const every = 8;
+  for (let i = 0, from = 0; i < N; i++) {
+    const name = data.order[i][1];
+    if (!i || data.order[i - 1][1] !== name) from = i;
+    if (i === from) pick.append(el('option', { value: i, textContent: name }));
+    else if ((i - from) % every === 0) pick.append(el('option', { value: i, textContent: `${name}, bar ${i - from + 1}` }));
+  }
+
+  // ---- drawing: a column is redrawn only when what it shows changes
+  let page = -1, wide = 0;
+  function draw() {
+    const { bar: b, step } = locate(now()), n = innerWidth < 700 ? 2 : 4, first = Math.max(0, b >= start ? start + Math.floor((b - start) / n) * n : b);
+    const B = data.bars[data.order[b][0]], spb = (barTime(b + 1) - barTime(b)) / slots;
+    let k = -1; B.ev.forEach((e, j) => { if (e.t <= step + .01) k = j; });
+    const hit = k >= 0 && (step - B.ev[k].t) * spb < .28;
+    if (first !== page || n !== wide) {
+      page = first; wide = n; stage.style.setProperty('--n', n);
+      stage.replaceChildren(...Array.from({ length: n }, () => el('div')));
+    }
+    [...stage.children].forEach((d, i) => {
+      const j = first + i, on = j === b, tag = j + (on ? ':' + k + hit : '');
+      if (d.dataset.tag === tag) return;
+      d.dataset.tag = tag;
+      d.innerHTML = j < N ? `<svg viewBox="0 0 ${dia.W} ${dia.H}" aria-hidden="true">${dia.column(data.bars[data.order[j][0]], on, on ? k : -1, hit)}${on ? `<line class="ph" y1="452" y2="780" stroke="${data.theme.ink}" stroke-width="3"/>` : ''}</svg>` : '';
+    });
+    stage.children[b - first]?.querySelector('.ph')?.setAttribute('transform', `translate(${dia.stepX(step)} 0)`);
+    sec.textContent = data.order[b][1]; pos.textContent = `bar ${b + 1} of ${N}`;
+  }
+
+  // ---- transport
+  function place(t) {
+    rest = t;
+    if (data.guitar) try { guitar.currentTime = t; } catch (e) { /* not ready yet */ }
+    if (loaded) try { song.currentTime = Math.max(0, t + offset()); } catch (e) { /* not ready yet */ }
+  }
+  const seek = b => place(barTime(b));
+  function to(b) { start = Math.max(0, Math.min(N - 1, b)); page = -1; seek(start); draw(); }
+  async function go() {
+    const mine = ++ask, on = source === 'guitar' ? [guitar] : source === 'song' ? [song] : [guitar, song];
+    for (const a of [guitar, song]) { a.playbackRate = rate; if (!on.includes(a)) a.pause(); }
+    guitar.volume = source === 'both' ? .9 : 1; song.volume = source === 'both' ? .45 : 1;
+    playing = true; ui();
+    try { await Promise.all(on.map(a => a.play())); }
+    catch (e) { if (mine === ask) { stop(); if (e.name !== 'AbortError') status.textContent = 'Playback did not start. Press Play again.'; } }
+  }
+  function stop() { ask++; playing = false; guitar.pause(); song.pause(); ui(); }
+  function setSource(v) { const t = Math.max(0, now()), p = playing; source = v; place(t); if (p) go(); }
+  function setLength(v) { len = +v; const b = locate(now()).bar; if (len && (b < start || b >= start + len)) seek(start); }
+  function shift(ms) { const t = Math.max(0, now()); nudge += ms; nud.textContent = (nudge > 0 ? '+' : '') + nudge + ' ms'; if (loaded) place(t); }
+
+  let frame = 0;
+  function tick(clock) {
+    if (!root.isConnected) return stop();
+    if (playing) {
+      const end = barTime(len ? Math.min(N, start + len) : N);
+      if (now() >= end - .012 || lead().ended) { seek(start); if (lead().paused) go(); hold = clock + 400; }
+      else if (source === 'both' && clock > hold) {                  // two players drift, so pull the guitar back into line
+        const want = song.currentTime - offset();
+        if (want >= 0 && Math.abs(guitar.currentTime - want) > .035) { guitar.currentTime = want + .01; hold = clock + 900; }
+      }
+    }
+    draw(); frame = requestAnimationFrame(tick);
+  }
+
+  function ui() {
+    play.textContent = playing ? 'Pause' : 'Play';
+    play.disabled = source !== 'guitar' && !loaded;
+    for (const g of Object.values(groups)) for (const b of g.b) b.setAttribute('aria-pressed', b.dataset.v === g.get());
+    if (groups.source) for (const b of groups.source.b) b.disabled = b.dataset.v !== 'guitar' && !loaded;
+  }
+
+  let url = '';
+  file.onchange = () => {
+    const f = file.files[0]; if (!f) return;
+    const t = Math.max(0, now());
+    stop(); loaded = false; if (url) URL.revokeObjectURL(url);
+    url = URL.createObjectURL(f); status.textContent = 'Opening the song';
+    song.onloadedmetadata = () => {
+      loaded = true; source = 'song'; place(t);
+      const off = data.duration && Math.abs(song.duration - data.duration) > 2;
+      status.textContent = `Ready: ${f.name}` + (off ? '. Its length differs from the version these bars were measured on, so check the timing.' : ''); ui();
+    };
+    song.onerror = () => { loaded = false; if (data.guitar) source = 'guitar'; status.textContent = 'This browser could not open that file. Try an MP3.'; ui(); };
+    song.src = url;
+  };
+
+  ui(); frame = requestAnimationFrame(tick);
+  return {                                                          // handles for tests and for other pages
+    play: go, stop, to, state: () => ({ source, rate, len, start, nudge, loaded, playing, time: now(), ...locate(now()), guitar: guitar.currentTime, song: song.currentTime - offset() }),
+    destroy() { cancelAnimationFrame(frame); stop(); if (url) URL.revokeObjectURL(url); root.replaceChildren(); }
+  };
+}
+
+window.looper = mountLooper(document.getElementById('looper'), {"title":"Greensleeves","artist":"","notes":["Count six to a bar. In most bars one note falls halfway between 5 and 6.","The tune has a pickup: string 3, fret 2, just before bar 1. The loop starts on bar 1, so play the pickup yourself."],"theme":{"ground":"#2b1d2e","card":"#3b2a3f","line":"#8f7d93","ink":"#f3e9ee","dim":"#c9b8c8","accent":"#ff7352","now":"#93dbd3","lit":"#f3e8e6","litLine":"#8b7a8d","litDim":"#6d5b70","litAccent":"#cf3d1c","litNow":"#17766f","tabLit":"#46324b","font":"Fira Sans, system-ui, sans-serif","scheme":"dark","fontUrl":"https://fonts.googleapis.com/css2?family=Fira+Sans:wght@400;500;600;700&display=swap"},"beats":6,"perBeat":1,"order":[["verse:0:0","Verse 1"],["verse:0:1","Verse 1"],["verse:0:2","Verse 1"],["verse:0:3","Verse 1"],["verse:0:4","Verse 1"],["verse:0:5","Verse 1"],["verse:0:6","Verse 1"],["verse:0:7","Verse 1"],["verse:1:0","Verse 2"],["verse:1:1","Verse 2"],["verse:1:2","Verse 2"],["verse:1:3","Verse 2"],["verse:1:4","Verse 2"],["verse:1:5","Verse 2"],["verse:1:6","Verse 2"],["verse:1:7","Verse 2"],["chorus:0:0","Chorus"],["chorus:0:1","Chorus"],["chorus:0:2","Chorus"],["chorus:0:3","Chorus"],["chorus:0:4","Chorus"],["chorus:0:5","Chorus"],["chorus:0:6","Chorus"],["chorus:0:7","Chorus"]],"bars":{"verse:0:0":{"shapes":[{"name":"Am","fr":[-1,0,2,2,1,0],"fg":[0,0,2,3,1,0]},{"name":"C","fr":[-1,3,2,0,1,0],"fg":[0,3,2,0,1,0]}],"n":1,"ev":[{"t":0.0,"si":0,"kind":"pick","acc":false,"notes":[{"s":5,"f":0,"opt":false,"art":"","fg":0},{"s":4,"f":2,"opt":false,"art":"","fg":2},{"s":3,"f":2,"opt":false,"art":"","fg":3},{"s":2,"f":1,"opt":false,"art":"","fg":1}],"ov":{}},{"t":2.0,"si":0,"kind":"pick","acc":false,"notes":[{"s":5,"f":2,"opt":false,"art":"","fg":2},{"s":2,"f":3,"opt":false,"art":"","fg":4}],"ov":{"5":{"f":2,"fg":2,"opt":false},"2":{"f":3,"fg":4,"opt":false}}},{"t":3.0,"si":1,"kind":"pick","acc":false,"notes":[{"s":5,"f":3,"opt":false,"art":"","fg":3},{"s":1,"f":0,"opt":false,"art":"","fg":0}],"ov":{}},{"t":4.5,"si":1,"kind":"pick","acc":false,"notes":[{"s":1,"f":1,"opt":false,"art":"","fg":1}],"ov":{"1":{"f":1,"fg":1,"opt":false}}},{"t":5.0,"si":1,"kind":"pick","acc":false,"notes":[{"s":1,"f":0,"opt":false,"art":"","fg":0}],"ov":{}}]},"verse:0:1":{"shapes":[{"name":"G","fr":[3,-1,0,0,3,-1],"fg":[2,0,0,0,3,0]}],"n":2,"ev":[{"t":0.0,"si":0,"kind":"pick","acc":false,"notes":[{"s":6,"f":3,"opt":false,"art":"","fg":2},{"s":2,"f":3,"opt":false,"art":"","fg":3}],"ov":{}},{"t":2.0,"si":0,"kind":"pick","acc":false,"notes":[{"s":2,"f":0,"opt":false,"art":"","fg":0}],"ov":{"2":{"f":0,"fg":0,"opt":false}}},{"t":3.0,"si":0,"kind":"pick","acc":false,"notes":[{"s":6,"f":3,"opt":false,"art":"","fg":2},{"s":3,"f":0,"opt":false,"art":"","fg":0}],"ov":{"2":{"f":0,"fg":0,"opt":false}}},{"t":4.5,"si":0,"kind":"pick","acc":false,"notes":[{"s":3,"f":2,"opt":false,"art":"","fg":1}],"ov":{"2":{"f":0,"fg":0,"opt":false},"3":{"f":2,"fg":1,"opt":false}}},{"t":5.0,"si":0,"kind":"pick","acc":false,"notes":[{"s":2,"f":0,"opt":false,"art":"","fg":0}],"ov":{"3":{"f":2,"fg":1,"opt":false},"2":{"f":0,"fg":0,"opt":false}}}]},"verse:0:2":{"shapes":[{"name":"Am","fr":[-1,0,2,2,1,0],"fg":[0,0,2,3,1,0]}],"n":3,"ev":[{"t":0.0,"si":0,"kind":"pick","acc":false,"notes":[{"s":5,"f":0,"opt":false,"art":"","fg":0},{"s":2,"f":1,"opt":false,"art":"","fg":1}],"ov":{}},{"t":2.0,"si":0,"kind":"pick","acc":false,"notes":[{"s":3,"f":2,"opt":false,"art":"","fg":3}],"ov":{}},{"t":3.0,"si":0,"kind":"pick","acc":false,"notes":[{"s":5,"f":0,"opt":false,"art":"","fg":0},{"s":3,"f":2,"opt":false,"art":"","fg":3}],"ov":{}},{"t":4.5,"si":0,"kind":"pick","acc":false,"notes":[{"s":3,"f":1,"opt":false,"art":"","fg":1}],"ov":{"3":{"f":1,"fg":1,"opt":false}}},{"t":5.0,"si":0,"kind":"pick","acc":false,"notes":[{"s":3,"f":2,"opt":false,"art":"","fg":3}],"ov":{}}]},"verse:0:3":{"shapes":[{"name":"E","fr":[0,2,2,1,0,0],"fg":[0,2,3,1,0,0]}],"n":4,"ev":[{"t":0.0,"si":0,"kind":"pick","acc":false,"notes":[{"s":6,"f":0,"opt":false,"art":"","fg":0},{"s":2,"f":0,"opt":false,"art":"","fg":0}],"ov":{}},{"t":2.0,"si":0,"kind":"pick","acc":false,"notes":[{"s":3,"f":1,"opt":false,"art":"","fg":1}],"ov":{}},{"t":3.0,"si":0,"kind":"pick","acc":false,"notes":[{"s":6,"f":0,"opt":false,"art":"","fg":0},{"s":4,"f":2,"opt":false,"art":"","fg":3}],"ov":{}},{"t":5.0,"si":0,"kind":"pick","acc":false,"notes":[{"s":3,"f":2,"opt":false,"art":"","fg":2}],"ov":{"3":{"f":2,"fg":2,"opt":false}}}]},"verse:0:4":{"shapes":[{"name":"Am","fr":[-1,0,2,2,1,0],"fg":[0,0,2,3,1,0]},{"name":"C","fr":[-1,3,2,0,1,0],"fg":[0,3,2,0,1,0]}],"n":5,"ev":[{"t":0.0,"si":0,"kind":"pick","acc":false,"notes":[{"s":5,"f":0,"opt":false,"art":"","fg":0},{"s":4,"f":2,"opt":false,"art":"","fg":2},{"s":3,"f":2,"opt":false,"art":"","fg":3},{"s":2,"f":1,"opt":false,"art":"","fg":1}],"ov":{}},{"t":2.0,"si":0,"kind":"pick","acc":false,"notes":[{"s":5,"f":2,"opt":false,"art":"","fg":2},{"s":2,"f":3,"opt":false,"art":"","fg":4}],"ov":{"5":{"f":2,"fg":2,"opt":false},"2":{"f":3,"fg":4,"opt":false}}},{"t":3.0,"si":1,"kind":"pick","acc":false,"notes":[{"s":5,"f":3,"opt":false,"art":"","fg":3},{"s":1,"f":0,"opt":false,"art":"","fg":0}],"ov":{}},{"t":4.5,"si":1,"kind":"pick","acc":false,"notes":[{"s":1,"f":1,"opt":false,"art":"","fg":1}],"ov":{"1":{"f":1,"fg":1,"opt":false}}},{"t":5.0,"si":1,"kind":"pick","acc":false,"notes":[{"s":1,"f":0,"opt":false,"art":"","fg":0}],"ov":{}}]},"verse:0:5":{"shapes":[{"name":"G","fr":[3,-1,0,0,3,-1],"fg":[2,0,0,0,3,0]}],"n":6,"ev":[{"t":0.0,"si":0,"kind":"pick","acc":false,"notes":[{"s":6,"f":3,"opt":false,"art":"","fg":2},{"s":2,"f":3,"opt":false,"art":"","fg":3}],"ov":{}},{"t":2.0,"si":0,"kind":"pick","acc":false,"notes":[{"s":2,"f":0,"opt":false,"art":"","fg":0}],"ov":{"2":{"f":0,"fg":0,"opt":false}}},{"t":3.0,"si":0,"kind":"pick","acc":false,"notes":[{"s":6,"f":3,"opt":false,"art":"","fg":2},{"s":3,"f":0,"opt":false,"art":"","fg":0}],"ov":{"2":{"f":0,"fg":0,"opt":false}}},{"t":4.5,"si":0,"kind":"pick","acc":false,"notes":[{"s":3,"f":2,"opt":false,"art":"","fg":1}],"ov":{"2":{"f":0,"fg":0,"opt":false},"3":{"f":2,"fg":1,"opt":false}}},{"t":5.0,"si":0,"kind":"pick","acc":false,"notes":[{"s":2,"f":0,"opt":false,"art":"","fg":0}],"ov":{"3":{"f":2,"fg":1,"opt":false},"2":{"f":0,"fg":0,"opt":false}}}]},"verse:0:6":{"shapes":[{"name":"Am","fr":[-1,0,2,2,1,0],"fg":[0,0,2,3,1,0]},{"name":"E","fr":[0,2,2,1,0,0],"fg":[0,2,3,1,0,0]}],"n":7,"ev":[{"t":0.0,"si":0,"kind":"pick","acc":false,"notes":[{"s":5,"f":0,"opt":false,"art":"","fg":0},{"s":2,"f":1,"opt":false,"art":"","fg":1}],"ov":{}},{"t":1.5,"si":0,"kind":"pick","acc":false,"notes":[{"s":2,"f":0,"opt":false,"art":"","fg":0}],"ov":{"2":{"f":0,"fg":0,"opt":false}}},{"t":2.0,"si":0,"kind":"pick","acc":false,"notes":[{"s":3,"f":2,"opt":false,"art":"","fg":3}],"ov":{"2":{"f":0,"fg":0,"opt":false}}},{"t":3.0,"si":1,"kind":"pick","acc":false,"notes":[{"s":6,"f":0,"opt":false,"art":"","fg":0},{"s":3,"f":1,"opt":false,"art":"","fg":1}],"ov":{}},{"t":4.5,"si":1,"kind":"pick","acc":false,"notes":[{"s":4,"f":4,"opt":false,"art":"","fg":4}],"ov":{"4":{"f":4,"fg":4,"opt":false}}},{"t":5.0,"si":1,"kind":"pick","acc":false,"notes":[{"s":3,"f":1,"opt":false,"art":"","fg":1}],"ov":{"4":{"f":4,"fg":4,"opt":false}}}]},"verse:0:7":{"shapes":[{"name":"Am","fr":[-1,0,2,2,1,0],"fg":[0,0,2,3,1,0]}],"n":8,"ev":[{"t":0.0,"si":0,"kind":"pick","acc":false,"notes":[{"s":5,"f":0,"opt":false,"art":"","fg":0},{"s":4,"f":2,"opt":false,"art":"","fg":2},{"s":3,"f":2,"opt":false,"art":"","fg":3}],"ov":{}},{"t":2.0,"si":0,"kind":"pick","acc":false,"notes":[{"s":3,"f":2,"opt":false,"art":"","fg":3}],"ov":{}},{"t":3.0,"si":0,"kind":"pick","acc":false,"notes":[{"s":5,"f":0,"opt":false,"art":"","fg":0},{"s":4,"f":2,"opt":false,"art":"","fg":2},{"s":3,"f":2,"opt":false,"art":"","fg":3}],"ov":{}},{"t":5.0,"si":0,"kind":"pick","acc":false,"notes":[{"s":3,"f":2,"opt":false,"art":"","fg":3}],"ov":{}}]},"verse:1:0":{"shapes":[{"name":"Am","fr":[-1,0,2,2,1,0],"fg":[0,0,2,3,1,0]},{"name":"C","fr":[-1,3,2,0,1,0],"fg":[0,3,2,0,1,0]}],"n":1,"ev":[{"t":0.0,"si":0,"kind":"pick","acc":false,"notes":[{"s":5,"f":0,"opt":false,"art":"","fg":0},{"s":4,"f":2,"opt":false,"art":"","fg":2},{"s":3,"f":2,"opt":false,"art":"","fg":3},{"s":2,"f":1,"opt":false,"art":"","fg":1}],"ov":{}},{"t":2.0,"si":0,"kind":"pick","acc":false,"notes":[{"s":5,"f":2,"opt":false,"art":"","fg":2},{"s":2,"f":3,"opt":false,"art":"","fg":4}],"ov":{"5":{"f":2,"fg":2,"opt":false},"2":{"f":3,"fg":4,"opt":false}}},{"t":3.0,"si":1,"kind":"pick","acc":false,"notes":[{"s":5,"f":3,"opt":false,"art":"","fg":3},{"s":1,"f":0,"opt":false,"art":"","fg":0}],"ov":{}},{"t":4.5,"si":1,"kind":"pick","acc":false,"notes":[{"s":1,"f":1,"opt":false,"art":"","fg":1}],"ov":{"1":{"f":1,"fg":1,"opt":false}}},{"t":5.0,"si":1,"kind":"pick","acc":false,"notes":[{"s":1,"f":0,"opt":false,"art":"","fg":0}],"ov":{}}]},"verse:1:1":{"shapes":[{"name":"G","fr":[3,-1,0,0,3,-1],"fg":[2,0,0,0,3,0]}],"n":2,"ev":[{"t":0.0,"si":0,"kind":"pick","acc":false,"notes":[{"s":6,"f":3,"opt":false,"art":"","fg":2},{"s":2,"f":3,"opt":false,"art":"","fg":3}],"ov":{}},{"t":2.0,"si":0,"kind":"pick","acc":false,"notes":[{"s":2,"f":0,"opt":false,"art":"","fg":0}],"ov":{"2":{"f":0,"fg":0,"opt":false}}},{"t":3.0,"si":0,"kind":"pick","acc":false,"notes":[{"s":6,"f":3,"opt":false,"art":"","fg":2},{"s":3,"f":0,"opt":false,"art":"","fg":0}],"ov":{"2":{"f":0,"fg":0,"opt":false}}},{"t":4.5,"si":0,"kind":"pick","acc":false,"notes":[{"s":3,"f":2,"opt":false,"art":"","fg":1}],"ov":{"2":{"f":0,"fg":0,"opt":false},"3":{"f":2,"fg":1,"opt":false}}},{"t":5.0,"si":0,"kind":"pick","acc":false,"notes":[{"s":2,"f":0,"opt":false,"art":"","fg":0}],"ov":{"3":{"f":2,"fg":1,"opt":false},"2":{"f":0,"fg":0,"opt":false}}}]},"verse:1:2":{"shapes":[{"name":"Am","fr":[-1,0,2,2,1,0],"fg":[0,0,2,3,1,0]}],"n":3,"ev":[{"t":0.0,"si":0,"kind":"pick","acc":false,"notes":[{"s":5,"f":0,"opt":false,"art":"","fg":0},{"s":2,"f":1,"opt":false,"art":"","fg":1}],"ov":{}},{"t":2.0,"si":0,"kind":"pick","acc":false,"notes":[{"s":3,"f":2,"opt":false,"art":"","fg":3}],"ov":{}},{"t":3.0,"si":0,"kind":"pick","acc":false,"notes":[{"s":5,"f":0,"opt":false,"art":"","fg":0},{"s":3,"f":2,"opt":false,"art":"","fg":3}],"ov":{}},{"t":4.5,"si":0,"kind":"pick","acc":false,"notes":[{"s":3,"f":1,"opt":false,"art":"","fg":1}],"ov":{"3":{"f":1,"fg":1,"opt":false}}},{"t":5.0,"si":0,"kind":"pick","acc":false,"notes":[{"s":3,"f":2,"opt":false,"art":"","fg":3}],"ov":{}}]},"verse:1:3":{"shapes":[{"name":"E","fr":[0,2,2,1,0,0],"fg":[0,2,3,1,0,0]}],"n":4,"ev":[{"t":0.0,"si":0,"kind":"pick","acc":false,"notes":[{"s":6,"f":0,"opt":false,"art":"","fg":0},{"s":2,"f":0,"opt":false,"art":"","fg":0}],"ov":{}},{"t":2.0,"si":0,"kind":"pick","acc":false,"notes":[{"s":3,"f":1,"opt":false,"art":"","fg":1}],"ov":{}},{"t":3.0,"si":0,"kind":"pick","acc":false,"notes":[{"s":6,"f":0,"opt":false,"art":"","fg":0},{"s":4,"f":2,"opt":false,"art":"","fg":3}],"ov":{}},{"t":5.0,"si":0,"kind":"pick","acc":false,"notes":[{"s":3,"f":2,"opt":false,"art":"","fg":2}],"ov":{"3":{"f":2,"fg":2,"opt":false}}}]},"verse:1:4":{"shapes":[{"name":"Am","fr":[-1,0,2,2,1,0],"fg":[0,0,2,3,1,0]},{"name":"C","fr":[-1,3,2,0,1,0],"fg":[0,3,2,0,1,0]}],"n":5,"ev":[{"t":0.0,"si":0,"kind":"pick","acc":false,"notes":[{"s":5,"f":0,"opt":false,"art":"","fg":0},{"s":4,"f":2,"opt":false,"art":"","fg":2},{"s":3,"f":2,"opt":false,"art":"","fg":3},{"s":2,"f":1,"opt":false,"art":"","fg":1}],"ov":{}},{"t":2.0,"si":0,"kind":"pick","acc":false,"notes":[{"s":5,"f":2,"opt":false,"art":"","fg":2},{"s":2,"f":3,"opt":false,"art":"","fg":4}],"ov":{"5":{"f":2,"fg":2,"opt":false},"2":{"f":3,"fg":4,"opt":false}}},{"t":3.0,"si":1,"kind":"pick","acc":false,"notes":[{"s":5,"f":3,"opt":false,"art":"","fg":3},{"s":1,"f":0,"opt":false,"art":"","fg":0}],"ov":{}},{"t":4.5,"si":1,"kind":"pick","acc":false,"notes":[{"s":1,"f":1,"opt":false,"art":"","fg":1}],"ov":{"1":{"f":1,"fg":1,"opt":false}}},{"t":5.0,"si":1,"kind":"pick","acc":false,"notes":[{"s":1,"f":0,"opt":false,"art":"","fg":0}],"ov":{}}]},"verse:1:5":{"shapes":[{"name":"G","fr":[3,-1,0,0,3,-1],"fg":[2,0,0,0,3,0]}],"n":6,"ev":[{"t":0.0,"si":0,"kind":"pick","acc":false,"notes":[{"s":6,"f":3,"opt":false,"art":"","fg":2},{"s":2,"f":3,"opt":false,"art":"","fg":3}],"ov":{}},{"t":2.0,"si":0,"kind":"pick","acc":false,"notes":[{"s":2,"f":0,"opt":false,"art":"","fg":0}],"ov":{"2":{"f":0,"fg":0,"opt":false}}},{"t":3.0,"si":0,"kind":"pick","acc":false,"notes":[{"s":6,"f":3,"opt":false,"art":"","fg":2},{"s":3,"f":0,"opt":false,"art":"","fg":0}],"ov":{"2":{"f":0,"fg":0,"opt":false}}},{"t":4.5,"si":0,"kind":"pick","acc":false,"notes":[{"s":3,"f":2,"opt":false,"art":"","fg":1}],"ov":{"2":{"f":0,"fg":0,"opt":false},"3":{"f":2,"fg":1,"opt":false}}},{"t":5.0,"si":0,"kind":"pick","acc":false,"notes":[{"s":2,"f":0,"opt":false,"art":"","fg":0}],"ov":{"3":{"f":2,"fg":1,"opt":false},"2":{"f":0,"fg":0,"opt":false}}}]},"verse:1:6":{"shapes":[{"name":"Am","fr":[-1,0,2,2,1,0],"fg":[0,0,2,3,1,0]},{"name":"E","fr":[0,2,2,1,0,0],"fg":[0,2,3,1,0,0]}],"n":7,"ev":[{"t":0.0,"si":0,"kind":"pick","acc":false,"notes":[{"s":5,"f":0,"opt":false,"art":"","fg":0},{"s":2,"f":1,"opt":false,"art":"","fg":1}],"ov":{}},{"t":1.5,"si":0,"kind":"pick","acc":false,"notes":[{"s":2,"f":0,"opt":false,"art":"","fg":0}],"ov":{"2":{"f":0,"fg":0,"opt":false}}},{"t":2.0,"si":0,"kind":"pick","acc":false,"notes":[{"s":3,"f":2,"opt":false,"art":"","fg":3}],"ov":{"2":{"f":0,"fg":0,"opt":false}}},{"t":3.0,"si":1,"kind":"pick","acc":false,"notes":[{"s":6,"f":0,"opt":false,"art":"","fg":0},{"s":3,"f":1,"opt":false,"art":"","fg":1}],"ov":{}},{"t":4.5,"si":1,"kind":"pick","acc":false,"notes":[{"s":4,"f":4,"opt":false,"art":"","fg":4}],"ov":{"4":{"f":4,"fg":4,"opt":false}}},{"t":5.0,"si":1,"kind":"pick","acc":false,"notes":[{"s":3,"f":1,"opt":false,"art":"","fg":1}],"ov":{"4":{"f":4,"fg":4,"opt":false}}}]},"verse:1:7":{"shapes":[{"name":"Am","fr":[-1,0,2,2,1,0],"fg":[0,0,2,3,1,0]}],"n":8,"ev":[{"t":0.0,"si":0,"kind":"pick","acc":false,"notes":[{"s":5,"f":0,"opt":false,"art":"","fg":0},{"s":4,"f":2,"opt":false,"art":"","fg":2},{"s":3,"f":2,"opt":false,"art":"","fg":3}],"ov":{}},{"t":2.0,"si":0,"kind":"pick","acc":false,"notes":[{"s":3,"f":2,"opt":false,"art":"","fg":3}],"ov":{}},{"t":3.0,"si":0,"kind":"pick","acc":false,"notes":[{"s":5,"f":0,"opt":false,"art":"","fg":0},{"s":4,"f":2,"opt":false,"art":"","fg":2},{"s":3,"f":2,"opt":false,"art":"","fg":3}],"ov":{}}]},"chorus:0:0":{"shapes":[{"name":"C","fr":[-1,3,2,0,1,0],"fg":[0,3,2,0,1,0]}],"n":1,"ev":[{"t":0.0,"si":0,"kind":"pick","acc":false,"notes":[{"s":5,"f":3,"opt":false,"art":"","fg":3},{"s":1,"f":3,"opt":false,"art":"","fg":4}],"ov":{"1":{"f":3,"fg":4,"opt":false}}},{"t":3.0,"si":0,"kind":"pick","acc":false,"notes":[{"s":5,"f":3,"opt":false,"art":"","fg":3},{"s":1,"f":3,"opt":false,"art":"","fg":4}],"ov":{"1":{"f":3,"fg":4,"opt":false}}},{"t":4.5,"si":0,"kind":"pick","acc":false,"notes":[{"s":1,"f":2,"opt":false,"art":"","fg":2}],"ov":{"1":{"f":2,"fg":2,"opt":false}}},{"t":5.0,"si":0,"kind":"pick","acc":false,"notes":[{"s":1,"f":0,"opt":false,"art":"","fg":0}],"ov":{}}]},"chorus:0:1":{"shapes":[{"name":"G","fr":[3,-1,0,0,3,-1],"fg":[2,0,0,0,3,0]}],"n":2,"ev":[{"t":0.0,"si":0,"kind":"pick","acc":false,"notes":[{"s":6,"f":3,"opt":false,"art":"","fg":2},{"s":2,"f":3,"opt":false,"art":"","fg":3}],"ov":{}},{"t":2.0,"si":0,"kind":"pick","acc":false,"notes":[{"s":2,"f":0,"opt":false,"art":"","fg":0}],"ov":{"2":{"f":0,"fg":0,"opt":false}}},{"t":3.0,"si":0,"kind":"pick","acc":false,"notes":[{"s":6,"f":3,"opt":false,"art":"","fg":2},{"s":3,"f":0,"opt":false,"art":"","fg":0}],"ov":{"2":{"f":0,"fg":0,"opt":false}}},{"t":4.5,"si":0,"kind":"pick","acc":false,"notes":[{"s":3,"f":2,"opt":false,"art":"","fg":1}],"ov":{"2":{"f":0,"fg":0,"opt":false},"3":{"f":2,"fg":1,"opt":false}}},{"t":5.0,"si":0,"kind":"pick","acc":false,"notes":[{"s":2,"f":0,"opt":false,"art":"","fg":0}],"ov":{"3":{"f":2,"fg":1,"opt":false},"2":{"f":0,"fg":0,"opt":false}}}]},"chorus:0:2":{"shapes":[{"name":"Am","fr":[-1,0,2,2,1,0],"fg":[0,0,2,3,1,0]}],"n":3,"ev":[{"t":0.0,"si":0,"kind":"pick","acc":false,"notes":[{"s":5,"f":0,"opt":false,"art":"","fg":0},{"s":2,"f":1,"opt":false,"art":"","fg":1}],"ov":{}},{"t":2.0,"si":0,"kind":"pick","acc":false,"notes":[{"s":3,"f":2,"opt":false,"art":"","fg":3}],"ov":{}},{"t":3.0,"si":0,"kind":"pick","acc":false,"notes":[{"s":5,"f":0,"opt":false,"art":"","fg":0},{"s":3,"f":2,"opt":false,"art":"","fg":3}],"ov":{}},{"t":4.5,"si":0,"kind":"pick","acc":false,"notes":[{"s":3,"f":1,"opt":false,"art":"","fg":1}],"ov":{"3":{"f":1,"fg":1,"opt":false}}},{"t":5.0,"si":0,"kind":"pick","acc":false,"notes":[{"s":3,"f":2,"opt":false,"art":"","fg":3}],"ov":{}}]},"chorus:0:3":{"shapes":[{"name":"E","fr":[0,2,2,1,0,0],"fg":[0,2,3,1,0,0]}],"n":4,"ev":[{"t":0.0,"si":0,"kind":"pick","acc":false,"notes":[{"s":6,"f":0,"opt":false,"art":"","fg":0},{"s":2,"f":0,"opt":false,"art":"","fg":0}],"ov":{}},{"t":2.0,"si":0,"kind":"pick","acc":false,"notes":[{"s":3,"f":1,"opt":false,"art":"","fg":1}],"ov":{}},{"t":3.0,"si":0,"kind":"pick","acc":false,"notes":[{"s":6,"f":0,"opt":false,"art":"","fg":0},{"s":4,"f":2,"opt":false,"art":"","fg":3}],"ov":{}}]},"chorus:0:4":{"shapes":[{"name":"C","fr":[-1,3,2,0,1,0],"fg":[0,3,2,0,1,0]}],"n":5,"ev":[{"t":0.0,"si":0,"kind":"pick","acc":false,"notes":[{"s":5,"f":3,"opt":false,"art":"","fg":3},{"s":1,"f":3,"opt":false,"art":"","fg":4}],"ov":{"1":{"f":3,"fg":4,"opt":false}}},{"t":3.0,"si":0,"kind":"pick","acc":false,"notes":[{"s":4,"f":2,"opt":false,"art":"","fg":2},{"s":1,"f":3,"opt":false,"art":"","fg":4}],"ov":{"1":{"f":3,"fg":4,"opt":false}}},{"t":4.5,"si":0,"kind":"pick","acc":false,"notes":[{"s":1,"f":2,"opt":false,"art":"","fg":2}],"ov":{"1":{"f":2,"fg":2,"opt":false}}},{"t":5.0,"si":0,"kind":"pick","acc":false,"notes":[{"s":1,"f":0,"opt":false,"art":"","fg":0}],"ov":{}}]},"chorus:0:5":{"shapes":[{"name":"G","fr":[3,-1,0,0,3,-1],"fg":[2,0,0,0,3,0]}],"n":6,"ev":[{"t":0.0,"si":0,"kind":"pick","acc":false,"notes":[{"s":6,"f":3,"opt":false,"art":"","fg":2},{"s":2,"f":3,"opt":false,"art":"","fg":3}],"ov":{}},{"t":2.0,"si":0,"kind":"pick","acc":false,"notes":[{"s":2,"f":0,"opt":false,"art":"","fg":0}],"ov":{"2":{"f":0,"fg":0,"opt":false}}},{"t":3.0,"si":0,"kind":"pick","acc":false,"notes":[{"s":6,"f":3,"opt":false,"art":"","fg":2},{"s":3,"f":0,"opt":false,"art":"","fg":0}],"ov":{"2":{"f":0,"fg":0,"opt":false}}},{"t":4.5,"si":0,"kind":"pick","acc":false,"notes":[{"s":3,"f":2,"opt":false,"art":"","fg":1}],"ov":{"2":{"f":0,"fg":0,"opt":false},"3":{"f":2,"fg":1,"opt":false}}},{"t":5.0,"si":0,"kind":"pick","acc":false,"notes":[{"s":2,"f":0,"opt":false,"art":"","fg":0}],"ov":{"3":{"f":2,"fg":1,"opt":false},"2":{"f":0,"fg":0,"opt":false}}}]},"chorus:0:6":{"shapes":[{"name":"Am","fr":[-1,0,2,2,1,0],"fg":[0,0,2,3,1,0]},{"name":"E","fr":[0,2,2,1,0,0],"fg":[0,2,3,1,0,0]}],"n":7,"ev":[{"t":0.0,"si":0,"kind":"pick","acc":false,"notes":[{"s":5,"f":0,"opt":false,"art":"","fg":0},{"s":2,"f":1,"opt":false,"art":"","fg":1}],"ov":{}},{"t":1.5,"si":0,"kind":"pick","acc":false,"notes":[{"s":2,"f":0,"opt":false,"art":"","fg":0}],"ov":{"2":{"f":0,"fg":0,"opt":false}}},{"t":2.0,"si":0,"kind":"pick","acc":false,"notes":[{"s":3,"f":2,"opt":false,"art":"","fg":3}],"ov":{"2":{"f":0,"fg":0,"opt":false}}},{"t":3.0,"si":1,"kind":"pick","acc":false,"notes":[{"s":6,"f":0,"opt":false,"art":"","fg":0},{"s":3,"f":1,"opt":false,"art":"","fg":1}],"ov":{}},{"t":4.5,"si":1,"kind":"pick","acc":false,"notes":[{"s":4,"f":4,"opt":false,"art":"","fg":4}],"ov":{"4":{"f":4,"fg":4,"opt":false}}},{"t":5.0,"si":1,"kind":"pick","acc":false,"notes":[{"s":3,"f":1,"opt":false,"art":"","fg":1}],"ov":{"4":{"f":4,"fg":4,"opt":false}}}]},"chorus:0:7":{"shapes":[{"name":"Am","fr":[-1,0,2,2,1,0],"fg":[0,0,2,3,1,0]}],"n":8,"ev":[{"t":0.0,"si":0,"kind":"pick","acc":false,"notes":[{"s":5,"f":0,"opt":false,"art":"","fg":0},{"s":3,"f":2,"opt":false,"art":"","fg":3}],"ov":{}},{"t":3.0,"si":0,"kind":"pick","acc":false,"notes":[{"s":5,"f":0,"opt":false,"art":"","fg":0},{"s":3,"f":2,"opt":false,"art":"","fg":3}],"ov":{}}]}},"times":[0.4723,2.5899,4.7076,6.8252,8.9429,11.0605,13.1782,15.2958,17.4135,19.5311,21.6488,23.7664,25.8841,28.0017,30.1194,32.237,34.3547,36.4723,38.5899,40.7076,42.8252,44.9429,47.0605,49.1782,51.2958],"duration":51.11,"guitar":"guitar.mp3"});
+</script></body></html>
