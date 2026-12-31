@@ -91,20 +91,24 @@ class Song:
 
 
 def start_from(a, title="Untitled", artist=""):
-    """A first song file from an analysis: measured chords and timing, plain strums to replace."""
+    """A first song file from an analysis: measured chords and timing, with the transcribed notes or plain strums to replace."""
     from .analysis import bar_name
+    from .transcribe import play_line, steps_per_beat
+    found = a.get("notes")
     parts, form, seen, count = {}, [], {}, {}
     for s in a["sections"]:
         lab = s["label"]
         names = [bar_name(c).replace("?", "") for c in a["chords"][s["start"]:s["start"] + s["bars"]]]
-        key = (lab, tuple(names))
+        lines = [play_line(ev, c, a["meter"], found["steps"], a["tuning"])
+                 for ev, c in zip(found["bars"][s["start"]:s["start"] + s["bars"]], names)] if found else []
+        key = (lab, tuple(names), tuple(lines))
         if key not in seen:
             count[lab] = count.get(lab, 0) + 1
             seen[key] = f"part_{lab}" + (str(count[lab]) if count[lab] > 1 else "")
-            parts[seen[key]] = [dict(chord=n) for n in names]
+            parts[seen[key]] = [dict(chord=n, play=p) for n, p in zip(names, lines)] if found else [dict(chord=n) for n in names]
         form.append(dict(part=seen[key], title=f"Section {lab}"))
     s0 = a["sections"][0]["start"]
-    d = dict(title=title, artist=artist, meter=a["meter"], steps_per_beat=2, tuning=a["tuning"], bpm=a["bpm"],
+    d = dict(title=title, artist=artist, meter=a["meter"], steps_per_beat=steps_per_beat(a["meter"], found["steps"]) if found else 2, tuning=a["tuning"], bpm=a["bpm"],
              duration=a["duration"], parts=parts, form=form, notes=[])
     t = a["bar_times"][s0:]
     if not a["steady"]:

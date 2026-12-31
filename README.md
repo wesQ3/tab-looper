@@ -1,8 +1,9 @@
 # tab-looper
 
-Measure a recording, write a guitar arrangement for it, and build a practice page that loops the song in sync with chord boxes and tab.
+Measure a recording, find the notes in it, write a guitar arrangement for it, and build a practice page that loops the song in sync with chord boxes and tab.
 
 - **Analysis:** tempo (steady or drifting), bar times, tuning, key, chords, sections, level and groove
+- **Transcription:** the notes that start on each step, with a string and fret for each
 - **Notation:** one short line of text per bar, for picking, strumming, hammer-ons, palm mutes and optional flourishes
 - **Guitar track:** a plucked-string model plays the arrangement, following the recording's own bar times
 - **Practice page:** loops of 1, 2, 4 or 8 bars, 50% to 100% speed, section picker, song / guitar / both, and a timing nudge
@@ -11,11 +12,13 @@ The practice page never contains the recording. Each listener loads their own co
 
 ## Install
 
-Needs Python 3.10+ and [ffmpeg](https://ffmpeg.org).
+Needs [uv](https://docs.astral.sh/uv/getting-started/installation/) and [ffmpeg](https://ffmpeg.org). From this folder:
 
-    pip install .
+    uv tool install .
 
-To run without installing, use `PYTHONPATH=src python -m tab_looper` in place of `tab-looper`.
+uv downloads Python if you need it (3.10 or later) and puts `tab-looper` on your PATH.
+
+To run without installing, use `uv run tab-looper` in place of `tab-looper`.
 
 ## Try it
 
@@ -35,15 +38,17 @@ Open the address it prints, tap **Load the song** and choose `demo/recording.mp3
    - Beat 1. A confidence near 1x means it was a guess. Set it with `--bar1 SECONDS`.
    - The sections. Name them with `--sections "Intro:1-16,Verse:17-32"`.
    - Chords marked `?`. The likeliest alternative is listed.
-3. **Start a song file.** `tab-looper new analysis.json --title "My Song" -o song.json`
-4. **Write the parts** in `song.json`. See [docs/song-format.md](docs/song-format.md). `tab-looper check song.json` points to the bar of any mistake.
-5. **Build.** `tab-looper build song.json -o site`. Host the folder anywhere that serves files.
+3. **Transcribe the notes.** `tab-looper transcribe song.mp3 analysis.json`
+   This adds the notes to the analysis. It works best on one or two guitars, and bars in sections with the same name are compared to steady the result ("Verse 1" and "Verse 2" count as the same). `--steps 4` listens for sixteenth notes in 4/4. Skip this step if you would rather write your own part.
+4. **Start a song file.** `tab-looper new analysis.json --title "My Song" -o song.json`
+5. **Edit the parts** in `song.json`. After a transcription each bar has its notes; otherwise it has a plain strum. Check the notes by ear, and the chord names and fingerings too. See [docs/song-format.md](docs/song-format.md). `tab-looper check song.json` points to the bar of any mistake.
+6. **Build.** `tab-looper build song.json -o site`. Host the folder anywhere that serves files.
 
 `--no-guitar` builds the page with diagrams only.
 
 ## What it can't do
 
-- It doesn't transcribe melodies, solos or lyrics.
+- Transcription is a draft. Drums, singing and dense mixes add wrong notes. Strings played again while they still ring, as in fast strumming, are often missed. Bends, slides and lyrics aren't found.
 - Chords are measured as major or minor only. Sevenths, suspensions and slash chords are yours to add.
 - One meter per song. Tempo may drift by a few percent, but sudden tempo changes need `bar_times` written by hand.
 - Dense or distorted mixes give more close calls.
@@ -65,6 +70,7 @@ In the browser, `web/diagram.js` draws one bar as SVG and `web/player.js` runs t
 | File | Job |
 |---|---|
 | `analysis.py` | Tempo, beats, chords, sections |
+| `transcribe.py` | The notes, and where to play them |
 | `notation.py` | Chord shapes and the picking notation |
 | `song.py` | Song file, bar order, bar times |
 | `synth.py` | The guitar sound |
@@ -73,6 +79,6 @@ In the browser, `web/diagram.js` draws one bar as SVG and `web/player.js` runs t
 
 ## Tests
 
-    pip install ".[test]" && pytest
+    uv run --extra test pytest
 
 The browser test needs Chrome or Chromium, and is skipped without it.

@@ -7,9 +7,9 @@ description: Use when the user wants a practice looper, chord and section analys
 
 Turns a recording the user attaches into a practice page: chord boxes and tab that follow the song, short loops, slow playback and an optional guitar track. The package is in `src/tab_looper`. Run it in place, with SKILL below standing for this folder:
 
-    PYTHONPATH=SKILL/src python3 -m tab_looper --help
+    uv run --project SKILL tab-looper --help
 
-It needs ffmpeg, numpy and scipy. Without numba it still works, but the guitar track takes many minutes.
+It needs ffmpeg and [uv](https://docs.astral.sh/uv/), which fetches the rest. Without uv, use `PYTHONPATH=SKILL/src python3 -m tab_looper` with numpy and scipy installed. That works without numba too, but the guitar track is much slower.
 
 ## Steps
 
@@ -18,10 +18,11 @@ It needs ffmpeg, numpy and scipy. Without numba it still works, but the guitar t
    - Look at the other tempo readings. Slow songs often read as double time; use `--bpm`.
    - Beat 1 confidence below about 1.3x is a guess. Try the other beats with `--bar1`, and prefer the one where chord changes fall on bar lines.
    - Give sections their real names with `--sections`. If the user or a published chart names the chords, compare them. Where they disagree with a `?` bar, prefer the chart; otherwise tell the user.
-3. **Start the song file** with `new`, then write the parts. `docs/song-format.md` has the notation. Let the measurements shape the part: accents tell you where the backbeat is, `level_db` tells you which sections are loud or bare, and chord timing tells you where a bar splits.
-4. **`check`, then `build -o site`.** The first bar of the form must be the bar at `bar1`, and the form must follow the recording bar for bar.
-5. **Test it** in a browser with the user's file: load it, choose Both, loop two bars, and compare `looper.state().guitar` with `looper.state().song`. They should agree within 0.035 s. Look at it at phone width too.
-6. **Deliver.** Publish `index.html` and `guitar.mp3` together as an artifact. The page plays the listener's own copy from their device.
+3. **Transcribe** with `transcribe FILE analysis.json`. Notes marked `?` are close calls and are left out of the song file. Tell the user this is a draft to check by ear.
+4. **Start the song file** with `new`, then edit the parts: fix chord names the notes contradict, and choose comfortable strings and fingers. `docs/song-format.md` has the notation. Let the measurements shape the part: accents tell you where the backbeat is, `level_db` tells you which sections are loud or bare, and chord timing tells you where a bar splits.
+5. **`check`, then `build -o site`.** The first bar of the form must be the bar at `bar1`, and the form must follow the recording bar for bar.
+6. **Test it** in a browser with the user's file: load it, choose Both, loop two bars, and compare `looper.state().guitar` with `looper.state().song`. They should agree within 0.035 s. Look at it at phone width too.
+7. **Deliver.** Publish `index.html` and `guitar.mp3` together as an artifact. The page plays the listener's own copy from their device.
 
 ## Limits to respect
 

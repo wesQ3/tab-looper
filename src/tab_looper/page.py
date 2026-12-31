@@ -6,8 +6,8 @@ from pathlib import Path
 
 from . import audio, synth
 
-THEME = dict(ground="#2b1d2e", card="#3b2a3f", line="#8f7d93", ink="#f3e9ee", dim="#c9b8c8", accent="#ff7352", now="#93dbd3",
-             lit="#f3e8e6", litLine="#8b7a8d", litDim="#6d5b70", litAccent="#cf3d1c", litNow="#17766f", tabLit="#46324b",
+THEME = dict(ground="#1b1c1e", card="#292b2e", line="#74787e", ink="#f0f0ee", dim="#b7babf", accent="#ff7352", now="#93dbd3",
+             lit="#efefec", litLine="#85898e", litDim="#5b5f65", litAccent="#cf3d1c", litNow="#17766f", tabLit="#33363a",
              font="Fira Sans, system-ui, sans-serif", scheme="dark",
              fontUrl="https://fonts.googleapis.com/css2?family=Fira+Sans:wght@400;500;600;700&display=swap")
 _OK = {"font": r"[\w ,\-]+", "scheme": r"dark|light", "fontUrl": r"(https://[^\s\"'<>]+)?"}

@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "tab-looper"
 version = "0.1.0"
-description = "Measure a recording's tempo, bars, chords and sections, then build a practice page that loops it in sync with chord boxes and guitar tab."
+description = "Measure a recording's tempo, bars, chords and notes, then build a practice page that loops it in sync with chord boxes and guitar tab."
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"

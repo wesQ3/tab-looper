@@ -1,6 +1,6 @@
 """Measure a recording: tempo, bar times, tuning, chords, sections, level and groove.
 
-This finds harmony and timing only. It does not transcribe melodies or lyrics.
+This finds harmony and timing only. `transcribe.py` finds the notes.
 """
 import numpy as np
 from scipy.ndimage import median_filter

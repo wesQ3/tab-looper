@@ -1,4 +1,4 @@
-"""Command line: analyse, new, check, build, serve, demo."""
+"""Command line: analyse, transcribe, new, check, build, serve, demo."""
 import argparse
 import functools
 import http.server
@@ -68,6 +68,11 @@ def main(argv=None):
     q.add_argument("--bar1", type=float, help="time in seconds of the first beat 1")
     q.add_argument("--tuning", type=int, default=0, help="guitar in semitones from standard: -2 is down a whole step, 3 is capo 3")
     q.add_argument("--sections", type=_sections, help="your own sections, as Intro:1-16,Verse:17-32")
+    q = sub.add_parser("transcribe", help="find the notes and add them to an analysis")
+    q.add_argument("audio")
+    q.add_argument("analysis", help="the file analyse wrote")
+    q.add_argument("-o", "--out", help="write here instead of updating the analysis")
+    q.add_argument("--steps", type=int, default=2, choices=(1, 2, 3, 4), help="places to listen in each beat (default 2)")
     q = sub.add_parser("new", help="start a song file from an analysis")
     q.add_argument("analysis")
     q.add_argument("-o", "--out", default="song.json")
@@ -102,6 +107,13 @@ def _run(a):
                              on_step=lambda s: print(f"Measuring {s}...", file=sys.stderr))
         print(analysis.report(r))
         _write(a.out, r)
+    elif a.cmd == "transcribe":
+        from . import transcribe
+        d = json.loads(Path(a.analysis).read_text(encoding="utf-8"))
+        print("Listening for notes...", file=sys.stderr)
+        d["notes"] = transcribe.transcribe(audio.load(a.audio), d, a.steps)
+        print(transcribe.report(d["notes"], d["meter"]))
+        _write(a.out or a.analysis, d)
     elif a.cmd == "new":
         if Path(a.out).exists() and not a.force:
             raise ValueError(f"{a.out} already exists. Add --force to replace it.")

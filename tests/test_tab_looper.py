@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from scipy.signal import resample_poly
 
-from tab_looper import analysis, cli, demo, notation, page, synth
+from tab_looper import analysis, cli, demo, notation, page, synth, transcribe
 from tab_looper.song import Song, SongError, start_from
 
 
@@ -66,6 +66,47 @@ def test_start_file_round_trip(found):
     assert len(s.order) == len(a["bar_times"]) - 1 and abs(s.times[0] - a["bar_times"][0]) < .01
 
 
+def _notes_right(song, x, sections):
+    """Share of found notes that were played, and share of played notes that were found."""
+    a = dict(bar_times=song.times, meter=song.beats, tuning=song.tuning, sections=sections)
+    found = transcribe.transcribe(x, a, song.per_beat)
+    hit = got = want = 0
+    for (f, k), bar in zip(song.order, found["bars"]):
+        played = {(e["t"], synth.OPEN[n["s"]] + n["f"] + song.tuning) for e in song.bar(f["part"], k, f["plain"])[1] for n in e["notes"]}
+        heard = {(e["step"], transcribe.midi(n)) for e in bar for n in e["notes"]}
+        hit, got, want = hit + len(played & heard), got + len(heard), want + len(played)
+    return hit / got, hit / want
+
+
+def test_transcribes_a_picked_guitar():
+    s = Song(dict(title="t", meter=6, steps_per_beat=1, bpm=170, bar1=.5, tuning=-2, form=["a", "a"], parts=dict(a=[
+        dict(chord="Am", play="50+21 - 32 53+42 - 10"), dict(chord="G", play="63+30 - 20 42 - 32"),
+        dict(chord="E", play="60+42 - 31 20 - 32"), dict(chord="Am", play="50+42 53 52 50 - -")])))
+    g = synth.render_song(s).mean(1)
+    x = resample_poly(np.concatenate([np.zeros(synth.SR // 2), g]), 1, 2).astype("f4")
+    right, complete = _notes_right(s, x, [dict(label="A 1", start=0, bars=4), dict(label="A 2", start=4, bars=4)])
+    assert right > .85 and complete > .85
+
+
+def test_transcribes_through_a_band():
+    x, _ = _band()
+    right, complete = _notes_right(Song(demo.SONG), x, [dict(label="A", start=0, bars=32)])
+    assert right > .8 and complete > .45                            # strums over ringing strings are often missed
+
+
+def test_fretting_and_song_line():
+    m = transcribe.midi
+    assert transcribe.name(m("F#3")) == "F#3" and m("E2") == 40
+    assert transcribe.fret([m("A2"), m("E3"), m("C4")], notation.shape("Am")) == [(5, 0), (4, 2), (2, 1)]
+    assert transcribe.fret([m("G2")], notation.shape("G"), tuning=-2) == [(5, 0)]        # the open A string, tuned down
+    many = transcribe.fret([40, 41, 42, 43, 44, 45, 46], notation.shape("E"))
+    assert len({s for s, _ in many}) == len(many)
+    ev = [dict(step=0, notes=["A2", "C4"], maybe=["E5"]), dict(step=9, notes=["F4"], maybe=[])]
+    line = transcribe.play_line(ev, "Am|C", 6, 2)
+    assert line == "50+21 - - - -/11 -"
+    assert len(notation.parse("Am|C", line, 6)[1]) == 2
+
+
 def test_notation():
     sh, ev = notation.parse("Am|C", "50+10 42 32 20*/h21* D@23* - r X")
     assert [s["name"] for s in sh] == ["Am", "C"]
@@ -123,7 +164,10 @@ def test_cli(tmp_path, capsys):
     p = str(tmp_path)
     assert cli.main(["demo", p]) == 0
     assert cli.main(["analyse", p + "/recording.mp3", "-o", p + "/a.json", "--sections", "Verse:1-8,Chorus:9-16"]) == 0
+    assert cli.main(["transcribe", p + "/recording.mp3", p + "/a.json"]) == 0
+    assert "bar 1 " in capsys.readouterr().out
     assert cli.main(["new", p + "/a.json", "-o", p + "/s.json"]) == 0
+    assert "play" in Song.load(p + "/s.json").d["parts"]["part_Verse"][0]
     assert cli.main(["new", p + "/a.json", "-o", p + "/s.json"]) == 1          # will not overwrite
     assert cli.main(["check", p + "/s.json"]) == 0
     assert cli.main(["build", p + "/s.json", "-o", p + "/site"]) == 0
