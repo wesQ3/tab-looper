@@ -14,7 +14,7 @@
 <main>
 <header>
   <h1>Turn a recording into a guitar practice page</h1>
-  <p class="lead">tab-looper measures a recording, fits a guitar part to it, and builds a page that loops the song with chord boxes and tab. Here it is with <i>Greensleeves</i>: first the finished page to play with, then how it was made.</p>
+  <p class="lead">tab-looper measures a recording, finds the notes in it, and builds a page that loops the song with chord boxes and tab. Here it is with <i>Greensleeves</i>: first the finished page to play with, then how it was made.</p>
   <p><a href="https://github.com/wesQ3/tab-looper">Get tab-looper on GitHub</a></p>
 </header>
 
@@ -59,37 +59,41 @@ Bar 1 at 0.47 s   23 bars   tuning -1 cents   steady tempo   <mark>beat 1 confid
   <p>Two of these make one bar of six, so the first line is Am to C, G to Em, Am with C in the bass, then E. The <code>Bm?</code> is the G: its lowest notes are G and B.</p>
   <p>The same eight bars play twice, followed by an eight-bar chorus. The recording ends just before the last bar is complete, so the report counts 23 bars and the song file has 24.</p>
 
-  <h3>3. Start the song file</h3>
-  <pre><code>tab-looper new analysis.json --title "Greensleeves" -o song.json</code></pre>
-  <p>This fills in the tempo, the time of bar 1 and a list of bars with the measured chords. The parts are yours to write.</p>
+  <h3>3. Transcribe the notes</h3>
+  <pre><code>tab-looper transcribe greensleeves.opus analysis.json</code></pre>
+  <pre class="out"><code>bar 1   1: A2 E3 C4 | 1&amp;: A3? | 3: D4 | 4: C3 E3 C4 | 5&amp;: F4 | 6: E4
+bar 2   1: G2 B2 G3 D4 | 3: B3 | 4: E3 G3 | 5&amp;: A3 | 6: B3</code></pre>
+  <p>At every half count, this compares the sound just before with the sound just after. Each is explained as a mix of guitar notes, and the notes that grew are the ones that start there. <code>5&amp;</code> is halfway between counts 5 and 6. The numbers after the letters are octaves.</p>
+  <p>Sections with the same name are compared, so a note heard in both verses counts for more than one heard once. Notes marked <code>?</code> are close calls and are left out of the song file.</p>
 
-  <h3>4. Write the parts</h3>
-  <p>tab-looper measures timing and chords, but it doesn't transcribe notes. For this page, a separate script listened for the pitches that start on each count, and bars that repeat were compared with each other. Each bar then becomes one line of text, with one step for each count. Here is bar 1:</p>
+  <h3>4. Start the song file</h3>
+  <pre><code>tab-looper new analysis.json --title "Greensleeves" -o song.json</code></pre>
+  <p>This fills in the tempo, the time of bar 1 and every bar, with a string and fret for each note. It is a draft to check by ear.</p>
+
+  <h3>5. Edit the parts</h3>
+  <p>Each bar is one line of text, with one step for each count. Here is bar 1:</p>
   <div class="trio">
     <figure>
-      <figcaption>In the recording</figcaption>
-      <table>
-        <thead><tr><th scope="col">Count</th><th scope="col">Notes that start</th></tr></thead>
-        <tbody>
-          <tr><td>1</td><td>A, E, C</td></tr>
-          <tr><td>3</td><td>D</td></tr>
-          <tr><td>4</td><td>C, E, C, E</td></tr>
-          <tr><td>5½</td><td>F</td></tr>
-          <tr><td>6</td><td>E</td></tr>
-        </tbody>
-      </table>
-      <p>Lowest note first. The top notes are the tune.</p>
-    </figure>
-    <figure>
-      <figcaption>The song file</figcaption>
-      <pre><code>{"chord": "Am|C",
+      <figcaption>The draft</figcaption>
+      <pre><code>{"chord": "Am",
  "play": "50+42+21
           -
           23
-          53+42+21+10
+          53+42+21
           -/11
           10"}</code></pre>
       <p>Shown on six lines to match the six counts. In the file, <code>play</code> is a single line.</p>
+    </figure>
+    <figure>
+      <figcaption>After editing</figcaption>
+      <pre><code>{"chord": "<mark>Am|C</mark>",
+ "play": "50+42+21
+          -
+          23
+          53+42+21<mark>+10</mark>
+          -/11
+          10"}</code></pre>
+      <p>The chord changes to C on count 4. The added top note belongs to the tune, and was clear in only one of the four times this bar plays.</p>
     </figure>
     <figure>
       <figcaption>The practice page</figcaption>
@@ -103,10 +107,10 @@ Bar 1 at 0.47 s   23 bars   tuning -1 cents   steady tempo   <mark>beat 1 confid
     <div><dt><code>-/11</code></dt><dd>Split the count in two: ring, then string 1 fret 1. This is the skipping rhythm between counts 5 and 6.</dd></div>
     <div><dt><code>Am|C</code></dt><dd>Two chords share the bar evenly.</dd></div>
   </dl>
-  <p>The song file can hold its own chord shapes. This one adds a G that shows only the strings the part uses, and an Am with C in the bass. The two verses are the same part, written once and listed twice in the playing order.</p>
+  <p>Most edits were like these: naming the second chord in a bar, and making repeated bars match. The song file can also hold its own chord shapes. This one adds a G that shows only the strings the part uses, and an Am with C in the bass. The two verses are the same part, written once and listed twice in the playing order.</p>
   <p><a href="looper/song.json">See the whole song file</a> or <a href="https://github.com/wesQ3/tab-looper/blob/main/docs/song-format.md">read the notation guide</a>.</p>
 
-  <h3>5. Check and build</h3>
+  <h3>6. Check and build</h3>
   <pre><code>tab-looper check song.json</code></pre>
   <pre class="out"><code>Greensleeves: 2 parts, 24 bars, 0.47 s to 51.30 s. No mistakes found.</code></pre>
   <p>If a bar has a mistake, <code>check</code> names the part and the bar. Then build the page and open it:</p>
@@ -117,10 +121,8 @@ tab-looper serve site</code></pre>
 
 <section aria-labelledby="own">
   <h2 id="own">Try it on your computer</h2>
-  <p>You need Python 3.10 or later and <a href="https://ffmpeg.org">ffmpeg</a>.</p>
-  <pre><code>git clone https://github.com/wesQ3/tab-looper
-cd tab-looper
-pip install .</code></pre>
+  <p>You need <a href="https://docs.astral.sh/uv/getting-started/installation/">uv</a> and <a href="https://ffmpeg.org">ffmpeg</a>. uv downloads Python if you don't have it.</p>
+  <pre><code>uv tool install git+https://github.com/wesQ3/tab-looper</code></pre>
   <p>No recording handy? The package can write an original demo song with its own recording, so you can try <b>Load the song</b> too:</p>
   <pre><code>tab-looper demo demo
 tab-looper build demo/song.json -o site
