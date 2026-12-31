@@ -1,0 +1,93 @@
+{
+ "title": "Paper Lanterns",
+ "artist": "",
+ "meter": 4,
+ "steps_per_beat": 2,
+ "tuning": 0,
+ "bpm": 96,
+ "bar1": 3.0,
+ "notes": [
+  "Red notes are optional flourishes."
+ ],
+ "parts": {
+  "verse": [
+   {
+    "chord": "G",
+    "plain": "63 40 30 20 63 40 30 20",
+    "play": "63 40 30 20 63 40 21*/p20* 30"
+   },
+   {
+    "chord": "Em",
+    "plain": "60 42 30 20 60 42 30 20",
+    "play": "60 40*/h42* 30 20 60 42 30 20"
+   },
+   {
+    "chord": "C",
+    "plain": "53 42 30 21 53 42 30 21",
+    "play": "53 42 30 23* 53 42 30 21"
+   },
+   {
+    "chord": "C|D",
+    "plain": "53 42 30 21 40 32 23 12",
+    "play": "53 42 30 21 40 32 23 10*"
+   }
+  ],
+  "chorus": [
+   {
+    "chord": "C",
+    "play": "D - d u D@23* u d u"
+   },
+   {
+    "chord": "D",
+    "play": "D - d u D@13* u d u"
+   },
+   {
+    "chord": "G",
+    "play": "D - d u X u d u"
+   },
+   {
+    "chord": "Em",
+    "play": "D - d u D r r 62*"
+   }
+  ]
+ },
+ "form": [
+  {
+   "part": "verse",
+   "title": "Verse 1",
+   "plain": true,
+   "level": 0.9
+  },
+  {
+   "part": "verse",
+   "title": "Verse 1",
+   "level": 0.9
+  },
+  {
+   "part": "chorus",
+   "title": "Chorus 1"
+  },
+  {
+   "part": "chorus",
+   "title": "Chorus 1"
+  },
+  {
+   "part": "verse",
+   "title": "Verse 2"
+  },
+  {
+   "part": "verse",
+   "title": "Verse 2"
+  },
+  {
+   "part": "chorus",
+   "title": "Chorus 2",
+   "level": 1.1
+  },
+  {
+   "part": "chorus",
+   "title": "Chorus 2",
+   "level": 1.1
+  }
+ ]
+}

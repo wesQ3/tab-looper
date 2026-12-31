@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tab-looper"
+version = "0.1.0"
+description = "Measure a recording's tempo, bars, chords and sections, then build a practice page that loops it in sync with chord boxes and guitar tab."
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE"]
+dependencies = ["numpy>=1.24", "scipy>=1.10", "numba>=0.59"]
+keywords = ["guitar", "practice", "tab", "chords", "music", "tempo"]
+
+[project.optional-dependencies]
+test = ["pytest", "playwright"]
+
+[project.scripts]
+tab-looper = "tab_looper.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+tab_looper = ["web/*"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]

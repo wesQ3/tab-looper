@@ -1,0 +1,78 @@
+# tab-looper
+
+Measure a recording, write a guitar arrangement for it, and build a practice page that loops the song in sync with chord boxes and tab.
+
+- **Analysis:** tempo (steady or drifting), bar times, tuning, key, chords, sections, level and groove
+- **Notation:** one short line of text per bar, for picking, strumming, hammer-ons, palm mutes and optional flourishes
+- **Guitar track:** a plucked-string model plays the arrangement, following the recording's own bar times
+- **Practice page:** loops of 1, 2, 4 or 8 bars, 50% to 100% speed, section picker, song / guitar / both, and a timing nudge
+
+The practice page never contains the recording. Each listener loads their own copy, which plays from their device and is not uploaded.
+
+## Install
+
+Needs Python 3.10+ and [ffmpeg](https://ffmpeg.org).
+
+    pip install .
+
+To run without installing, use `PYTHONPATH=src python -m tab_looper` in place of `tab-looper`.
+
+## Try it
+
+    tab-looper demo demo
+    tab-looper analyse demo/recording.mp3 -o demo/analysis.json
+    tab-looper build demo/song.json -o site
+    tab-looper serve site
+
+Open the address it prints, tap **Load the song** and choose `demo/recording.mp3`. The demo song is original to this package.
+
+## Use it on a song
+
+1. **Measure.** `tab-looper analyse song.mp3 --tuning -2 -o analysis.json`
+   `--tuning` is your guitar in semitones from standard: `-2` is down a whole step, `3` is capo 3. Chords are then named as the shapes you finger.
+2. **Read the report.** Check these by ear:
+   - The tempo. Slow songs can read as double time. Set it with `--bpm`.
+   - Beat 1. A confidence near 1x means it was a guess. Set it with `--bar1 SECONDS`.
+   - The sections. Name them with `--sections "Intro:1-16,Verse:17-32"`.
+   - Chords marked `?`. The likeliest alternative is listed.
+3. **Start a song file.** `tab-looper new analysis.json --title "My Song" -o song.json`
+4. **Write the parts** in `song.json`. See [docs/song-format.md](docs/song-format.md). `tab-looper check song.json` points to the bar of any mistake.
+5. **Build.** `tab-looper build song.json -o site`. Host the folder anywhere that serves files.
+
+`--no-guitar` builds the page with diagrams only.
+
+## What it can't do
+
+- It doesn't transcribe melodies, solos or lyrics.
+- Chords are measured as major or minor only. Sevenths, suspensions and slash chords are yours to add.
+- One meter per song. Tempo may drift by a few percent, but sudden tempo changes need `bar_times` written by hand.
+- Dense or distorted mixes give more close calls.
+
+## Use it from Python or JavaScript
+
+```python
+from tab_looper import audio, analysis, page
+from tab_looper.song import Song
+
+found = analysis.analyse(audio.load("song.mp3"), tuning=-2)
+print(analysis.report(found))
+page.build(Song.load("song.json"), "site")
+```
+
+In the browser, `web/diagram.js` draws one bar as SVG and `web/player.js` runs the page:
+`mountLooper(element, data)` returns `{play, stop, to, state, destroy}`.
+
+| File | Job |
+|---|---|
+| `analysis.py` | Tempo, beats, chords, sections |
+| `notation.py` | Chord shapes and the picking notation |
+| `song.py` | Song file, bar order, bar times |
+| `synth.py` | The guitar sound |
+| `page.py`, `web/` | The practice page |
+| `demo.py` | The demo song and recording |
+
+## Tests
+
+    pip install ".[test]" && pytest
+
+The browser test needs Chrome or Chromium, and is skipped without it.

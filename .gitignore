@@ -1,0 +1,12 @@
+__pycache__/
+*.egg-info/
+build/
+dist/
+site/
+demo/
+.pytest_cache/
+# Recordings stay on your own computer
+*.mp3
+*.wav
+*.m4a
+*.flac
