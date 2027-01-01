@@ -1,6 +1,6 @@
 # Song file
 
-A JSON file. `tab-looper new` writes the first version, and `examples/paper-lanterns.json` is a complete one.
+A JSON file. `tab-looper align` or `tab-looper new` writes the first version, and `examples/paper-lanterns.json` is a complete one.
 
 | Key | Meaning |
 |---|---|
@@ -34,6 +34,7 @@ Write one step per slot, separated by spaces.
 | `5(12)` | String 5, fret 12 |
 | `42+10` | Two strings together |
 | `h21` `p20` | Hammer-on, pull-off |
+| `s44` | Slide into string 4, fret 4, without picking it again |
 | `m63` | Palm-muted |
 | `21*` | Optional flourish, shown in the accent colour |
 | `20/21` | Two notes in one step |

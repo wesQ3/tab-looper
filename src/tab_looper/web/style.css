@@ -8,12 +8,13 @@ button[aria-pressed=true]{background:var(--ink);color:var(--ground)}
 button:disabled{opacity:.45;cursor:default}
 :focus-visible,.file:focus-within{outline:3px solid var(--now);outline-offset:2px}
 .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
-.lab{color:var(--dim);width:64px}
+.lab{color:var(--dim);width:72px}
 .file{display:inline-flex;align-items:center;background:var(--accent);color:var(--ground)}
 .file input{position:absolute;opacity:0;width:1px;height:1px}
 #fn{color:var(--now);overflow-wrap:anywhere}
 #where{display:flex;justify-content:space-between;gap:12px;font-weight:600;font-size:18px}
 #pos{color:var(--now);flex:none}
+#pass{color:var(--accent);min-height:1.5em}
 #stage{display:grid;grid-template-columns:repeat(var(--n,4),minmax(0,1fr));margin:6px 0}
 #stage svg{width:100%;height:auto;display:block}
 #play{background:var(--accent);color:var(--ground);min-width:110px}

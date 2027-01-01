@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from scipy.signal import resample_poly
 
-from tab_looper import analysis, cli, demo, notation, page, synth, transcribe
+from tab_looper import align, analysis, cli, demo, notation, page, synth, tabtext, transcribe
 from tab_looper.song import Song, SongError, start_from
 
 
@@ -107,6 +107,143 @@ def test_fretting_and_song_line():
     assert len(notation.parse("Am|C", line, 6)[1]) == 2
 
 
+PICKED = dict(title="t", meter=4, steps_per_beat=2, bpm=100, bar1=1.2, tuning=-1, form=["a", "a", "b", "a"], parts=dict(
+    a=[dict(chord="Em", play="60 42 s44 30 20 30 44 30"), dict(chord="C", play="53 42 30 21 30 42 20/h21 30"),
+       dict(chord="G", play="63 - 40 30 23 - 30 20"), dict(chord="D", play="40 32 23 12 23 32 40 -")],
+    b=[dict(chord="Am", play="50 42 32 21 10 21 32 42"), dict(chord="C", play="53 - 30+21 - 42 30 21 10"),
+       dict(chord="Am", play="50+10 - 32 21 50 - 42 32"), dict(chord="E", play="60 42 31 20 10 - 31 -")]))
+
+
+def _tab(song, names=("e", "B", "G", "D", "A", "E")):
+    """The song's parts as a plain text tab. Like most tabs, it does not show the rhythm: notes are evenly spaced."""
+    out = []
+    for part, bars in song.parts.items():
+        rows, head = [n + "|" for n in names], "  "
+        for k, b in enumerate(bars):
+            head = head.ljust(len(rows[0]) + 1) + b["chord"]
+            rows = [r + "-" for r in rows]
+            for e in song.bar(part, k)[1]:
+                cell = {n["s"]: {"h": "h", "s": "/"}.get(n["art"], "-") + str(n["f"]) for n in e["notes"]}
+                wide = max(map(len, cell.values()), default=2)
+                rows = [r + cell.get(s, "").rjust(wide, "-") + "-" for s, r in enumerate(rows, 1)]
+            rows = [r + "|" for r in rows]
+        out += [head] + rows + [""]
+    return "\n".join(out)
+
+
+def _picked(drift=0.):
+    s = Song(PICKED)
+    T = np.array(s.times)
+    s.times = [float(t) for t in T + drift * np.sin(2 * np.pi * (T - T[0]) / 25)]
+    g = synth.render_song(s).mean(1)
+    x = np.concatenate([np.zeros(int(s.times[0] * synth.SR)), g])
+    return s, resample_poly(x, 1, 2).astype("f4") + np.random.default_rng(1).normal(0, .001, (len(x) + 1) // 2).astype("f4")
+
+
+def test_reads_a_text_tab():
+    t = tabtext.parse(_tab(Song(PICKED)))
+    assert [len(q) for q in t["lines"]] == [4, 4] and t["tuning"] == 0
+    bar = t["lines"][0][0]
+    assert bar["chords"][0][1] == "Em" and [e["notes"] for e in bar["events"][:3]] == [[(6, 0, "")], [(4, 2, "")], [(4, 4, "s")]]
+    assert tabtext.parse(_tab(Song(PICKED), ("eb", "Bb", "Gb", "Db", "Ab", "Eb")))["tuning"] == -1
+    with pytest.raises(SongError, match="same amount"):
+        tabtext.parse(_tab(Song(PICKED), ("e", "B", "G", "D", "A", "D")))
+    with pytest.raises(SongError, match="No tab"):
+        tabtext.parse("Verse\nAm C G\n")
+
+
+@pytest.mark.parametrize("drift", [0., .25])
+def test_aligns_a_tab(drift):
+    s, x = _picked(drift)
+    a = align.align(x, _tab(s))
+    assert a["tuning"] == -1 and a["order"] == [0, 0, 1, 0] and a["match"] - a["chance"] > .2       # tuning and repeats are found
+    assert a["steady"] == (not drift)
+    assert np.abs(np.array(a["bar_times"][:16]) - s.times[:16]).max() < .03
+    made = Song(json.loads(json.dumps(align.song(a))))
+    flat = lambda q: [(round((b + e["t"] / q.slots) * 32), sorted((n["s"], n["f"], n["art"]) for n in e["notes"]))
+                      for b, (f, k) in enumerate(q.order) for e in q.bar(f["part"], k)[1]]
+    want, got = flat(s), flat(made)
+    assert [n for _, n in want] == [n for _, n in got]                            # every note, in order
+    assert np.mean([p == q for (p, _), (q, _) in zip(want, got)]) > .97            # and on the right step
+    assert [b["chord"] for b in made.parts["line_1"]] == ["Em", "C", "G", "D"]
+
+
+def test_reports_where_tab_and_recording_differ():
+    s, x = _picked()
+    clean = align.compare(x, align.align(x, _tab(s)))
+    assert not clean["weak"] and not clean["extra"]
+    other = json.loads(json.dumps(PICKED))
+    other["parts"]["a"][1]["play"] = other["parts"]["a"][1]["play"].replace("53", "50", 1)          # A in the bass, where C was played
+    a = align.align(x, _tab(Song(other)))
+    found = align.compare(x, a)
+    assert [(w["line"], w["bar"], w["i"], w["string"], w["fret"]) for w in found["weak"]] == [(0, 1, 0, 5, 0)]
+    assert [(w["line"], w["bar"], w["i"], w["midi"]) for w in found["extra"]] == [(0, 1, 0, 47)]
+    assert "B2 (string 5 fret 3) in place of string 5 fret 0" in align.report(a, found)
+
+
+LEAD = dict(title="t", meter=4, steps_per_beat=1, bpm=104, bar1=1., form=["a", "b"], parts=dict(
+    a=[dict(chord="Am", play="2(13)/1(10)/1(12) 1(13)/1(12)/1(10) 2(13)/1(10)/1(12) 1(13)"),
+       dict(chord="G", play="1(17)/2(15)/3(14) 2(15)/1(12)/1(13) 1(12)/2(13)/3(12) 4(14)"),
+       dict(chord="C", play="3(12)/4(15)/4(14) 4(12)/4(14)/3(14) 3(12) 5(15)"),
+       dict(chord="F", play="2(13) 2(15)/2(17)/2(18) 1(15) 1(17)")],
+    b=[dict(chord="G", play="2(20)/1(20)/2(18) 1(18)/2(17)/1(17) 1(15)/1(17)/1(18)/1(17) 2(20)/1(17)/2(18)"),
+       dict(chord="Am", play="3(10)/39/37 4(10)/48/47 39/37/35 48/47/45"),
+       dict(chord="C", play="37/35/33 47/45/43 42 53"), dict(chord="Am", play="50 42 32 21")]))
+
+
+def _lead():
+    s = Song(LEAD)
+    g = synth.render_song(s).mean(1)
+    return s, resample_poly(np.concatenate([np.zeros(synth.SR), g]), 1, 2).astype("f4")
+
+
+def _positions(s):
+    return [(b + e["t"] / s.slots) for b, (f, k) in enumerate(s.order) for e in s.bar(f["part"], k)[1]]
+
+
+def test_aligns_triplets_beside_quarters_high_on_the_neck():
+    s, x = _lead()
+    a = align.align(x, _tab(s), meter=4)
+    assert a["order"] == [0, 1] and 3 in a["splits"]
+    want, got = _positions(s), [e["step"] / 48 for e in a["events"]]
+    assert len(want) == len(got) and np.mean(np.abs(np.array(want) - got) < .01) > .9
+    assert not align.compare(x, a)["weak"]                                         # frets above 12 can be checked too
+    made = Song(align.song(a, "t"))
+    assert np.allclose(_positions(made), got, atol=.001)
+
+
+def test_keeps_its_place_through_a_bar_the_tab_gets_wrong():
+    s, x = _lead()
+    wrong = json.loads(json.dumps(LEAD))
+    bar = wrong["parts"]["b"][0]
+    bar["play"] = bar["play"].replace("1(20)", "1(23)").replace("1(18)", "1(21)").replace("1(17)", "1(20)").replace("1(15)", "1(19)")
+    a = align.align(x, _tab(Song(wrong)), meter=4)
+    assert np.abs(np.array(a["bar_times"][:8]) - s.times[:8]).max() < .05
+    weak = align.compare(x, a)["weak"]
+    assert len(weak) >= 4 and {(w["line"], w["bar"]) for w in weak} == {(1, 0)}
+
+
+def test_mends_a_squeezed_bar():
+    beat = np.arange(0, 12.01, .5)                                                # four notes a bar, two seconds each
+    obs = [np.exp(-((np.arange(int(14 * align.FPS)) / align.FPS - b) / .03) ** 2) for b in beat]
+    t = beat.copy()
+    t[9:13] = 8 + np.arange(1, 5) * .1 - 4                                         # bar 3 squashed against its start
+    fixed = align._mend(obs, t, np.arange(0, 25, 4))
+    assert np.abs(fixed - beat).max() < .05
+
+
+def test_slide_changes_pitch():
+    g = synth.Guitar(2)
+    g.note(.1, 4, 2)
+    g.note(.8, 4, 4, art="s")
+    x = g.render()[:, 0]
+    for t, m in ((.4, 52), (1.1, 54)):
+        q = x[int(t * synth.SR):int((t + .3) * synth.SR)]
+        X, hz = np.abs(np.fft.rfft(q * np.hanning(len(q)), 2 ** 19)), np.fft.rfftfreq(2 ** 19, 1 / synth.SR)
+        k = (hz > 150) & (hz < 200)
+        assert abs(12 * np.log2(hz[k][X[k].argmax()] / 440) + 69 - m) < .15
+
+
 def test_notation():
     sh, ev = notation.parse("Am|C", "50+10 42 32 20*/h21* D@23* - r X")
     assert [s["name"] for s in sh] == ["Am", "C"]
@@ -173,6 +310,11 @@ def test_cli(tmp_path, capsys):
     assert cli.main(["build", p + "/s.json", "-o", p + "/site"]) == 0
     assert (tmp_path / "site/guitar.mp3").stat().st_size > 1e5
     assert cli.main(["check", p + "/missing.json"]) == 1
+    (tmp_path / "tab.txt").write_text(_tab(Song(demo.SONG)))
+    go = ["align", p + "/recording.mp3", p + "/tab.txt", "-o", p + "/b.json"]
+    assert cli.main(go + ["--form", "1-2,1,2", "--report", p + "/r.txt"]) == 0
+    assert "Tab lines played: 1, 2, 1, 2" in (tmp_path / "r.txt").read_text()
+    assert cli.main(go) == 1 and cli.main(go + ["--force", "--form", "9"]) == 1
 
 
 def test_browser(tmp_path):
@@ -208,6 +350,24 @@ def test_browser(tmp_path):
         g.wait_for_timeout(2500)
         assert st()["bar"] == 8 and st()["playing"]                             # still inside the one-bar loop
         assert g.evaluate("document.documentElement.scrollWidth") <= 390
+        g.click("#source-guitar")
+        g.click("#play")                                                        # pause
+        g.click("#count-on")
+        g.click("#play")
+        g.wait_for_timeout(400)
+        s = st()
+        assert s["counting"] and s["playing"] and "Count in" in g.inner_text("#pass")
+        g.wait_for_function("!looper.state().counting && looper.state().time > 20.1", timeout=6000)
+        g.click("#play")
+        g.click("#count-off")
+        g.click("#rate-up")
+        assert st()["rate"] == .5 and "Pass 1 of 3" in g.inner_text("#pass")
+        g.click("#play")
+        g.wait_for_timeout(1500)
+        assert st()["clicked"]                                                  # beats click at slow speeds
+        g.wait_for_function("looper.state().rate === .75", timeout=9000)
+        g.wait_for_function("looper.state().rate === 1", timeout=9000)
+        assert st()["bar"] == 8
         g.goto(url + "bare/")
         assert g.is_disabled("#play") and not g.query_selector("#source-both")
         g.click("#bf")

@@ -1,4 +1,4 @@
-"""Command line: analyse, transcribe, new, check, build, serve, demo."""
+"""Command line: align, analyse, transcribe, new, check, build, serve, demo."""
 import argparse
 import functools
 import http.server
@@ -52,6 +52,17 @@ def _sections(text):
     return out
 
 
+def _form(text):
+    """'1,2,1-4' to [1, 2, 1, 2, 3, 4]"""
+    out = []
+    for part in text.split(","):
+        m = re.fullmatch(r"\s*(\d+)(?:-(\d+))?\s*", part)
+        if not m or int(m[2] or m[1]) < int(m[1]):
+            raise argparse.ArgumentTypeError(f"cannot read {part!r}; write tab lines like 1,2,1-4")
+        out += range(int(m[1]), int(m[2] or m[1]) + 1)
+    return out
+
+
 def _write(path, d):
     Path(path).write_text(json.dumps(d, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     print("Wrote", path)
@@ -60,6 +71,17 @@ def _write(path, d):
 def main(argv=None):
     p = argparse.ArgumentParser(prog="tab-looper", description="Measure a recording and build a synced practice page.")
     sub = p.add_subparsers(dest="cmd", required=True)
+    q = sub.add_parser("align", help="match a written tab to its recording and start a song file")
+    q.add_argument("audio")
+    q.add_argument("tab", help="a plain text tab of the same arrangement")
+    q.add_argument("-o", "--out", default="song.json")
+    q.add_argument("--title", default="Untitled")
+    q.add_argument("--artist", default="")
+    q.add_argument("--form", type=_form, help="order the tab's lines are played in, as 1,2,1-4 (found for you if left out)")
+    q.add_argument("--tuning", type=int, help="guitar in semitones from standard (found for you if left out)")
+    q.add_argument("--meter", type=int, choices=range(2, 13), metavar="2-12", help="beats a bar (found for you if left out)")
+    q.add_argument("--report", help="also write the comparison to this text file")
+    q.add_argument("--force", action="store_true", help="replace the song file if it exists")
     q = sub.add_parser("analyse", aliases=["analyze"], help="measure tempo, bars, chords and sections")
     q.add_argument("audio")
     q.add_argument("-o", "--out", default="analysis.json")
@@ -101,7 +123,21 @@ def main(argv=None):
 def _run(a):
     from . import audio
     from .song import Song, start_from
-    if a.cmd in ("analyse", "analyze"):
+    if a.cmd == "align":
+        from . import align
+        if Path(a.out).exists() and not a.force:
+            raise ValueError(f"{a.out} already exists. Add --force to replace it.")
+        x = audio.load(a.audio)
+        r = align.align(x, Path(a.tab).read_text(encoding="utf-8-sig"), a.tuning, a.meter, a.form,
+                        on_step=lambda s: print(f"Finding {s}...", file=sys.stderr))
+        text = align.report(r, align.compare(x, r))
+        print(text)
+        if a.report:
+            Path(a.report).write_text(text + "\n", encoding="utf-8")
+        d = align.song(r, a.title, a.artist)
+        Song(d)
+        _write(a.out, d)
+    elif a.cmd in ("analyse", "analyze"):
         from . import analysis
         r = analysis.analyse(audio.load(a.audio), a.bpm, a.meter, a.bar1, a.tuning, a.sections,
                              on_step=lambda s: print(f"Measuring {s}...", file=sys.stderr))

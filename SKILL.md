@@ -11,7 +11,16 @@ Turns a recording the user attaches into a practice page: chord boxes and tab th
 
 It needs ffmpeg and [uv](https://docs.astral.sh/uv/), which fetches the rest. Without uv, use `PYTHONPATH=SKILL/src python3 -m tab_looper` with numpy and scipy installed. That works without numba too, but the guitar track is much slower.
 
-## Steps
+## With a tab
+
+If the user has a text tab, or can paste one, start here. It beats transcription by a wide margin.
+
+1. Run `align FILE tab.txt -o song.json --report report.txt`.
+2. Judge the report. `Match` should read clear. The lines played should make sense as a song form; if not, set `--form`. Close fits between similar lines can be wrong, so confirm the form with the user.
+3. Tell the user where the tab and the recording disagree. Ask which to follow. Do not change the tab's notes unasked.
+4. Go on from step 5 below.
+
+## Without a tab
 
 1. **Measure.** Ask for the audio file if none is attached. Run `analyse FILE --tuning N -o analysis.json`. If the guitar's tuning is unknown, use 0 and say so.
 2. **Judge the report before building.**

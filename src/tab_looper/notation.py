@@ -41,7 +41,7 @@ def shape(name, custom=None):
     return dict(name=name, fr=fr, fg=fg)
 
 
-_NOTE = re.compile(r"([hpm]?)([1-6])(\d|\(\d{1,2}\))(\*?)")
+_NOTE = re.compile(r"([hpms]?)([1-6])(\d|\(\d{1,2}\))(\*?)")
 _STRUM = re.compile(r"([DUdurX])(?:@(.+))?")
 
 

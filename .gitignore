@@ -11,3 +11,8 @@ demo/
 *.wav
 *.m4a
 *.flac
+*.opus
+*.ogg
+*.aac
+*.webm
+*.mp4

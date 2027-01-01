@@ -1,7 +1,7 @@
-// Chord boxes and tab as SVG strings. createDiagram(theme, beats, perBeat).column(bar, active, eventIndex, hit)
+// Chord boxes and tab as SVG strings. createDiagram(theme, beats, perBeat).column(bar, active, eventIndex, hit, moves)
 function createDiagram(theme, beats, perBeat) {
   const c = theme, slots = beats * perBeat;
-  const W = 445, H = 790, TY = 490, TS = 40, X0 = 30;
+  const W = 445, H = 816, TY = 490, TS = 40, X0 = 30;
   const SW = slots > 1 ? Math.min(74, 424 / slots) : 0;            // room for one step
   const small = Math.min(1, SW / 46);                              // shrink digits when steps are tight
   const esc = s => String(s ?? '').replace(/[&<>"']/g, q => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[q]));
@@ -49,10 +49,32 @@ function createDiagram(theme, beats, perBeat) {
     return r === 0 ? b + 1 : perBeat === 2 ? '&' : perBeat === 4 ? ['', 'e', '&', 'a'][r] : '·';
   }
 
-  // bar: {shapes, n, ev}. Draws a 445 x 790 column: chord box above its bar of tab.
-  function column(bar, lit, k = -1, hit = false) {
+  // When the fretting hand is free to travel before a new shape: [[from, to]] in steps. Open strings ring, or nothing is played.
+  function moves(bar, next) {
+    const same = (a, b) => a.fr.join() === b.fr.join(), many = bar.shapes.length, at = [], out = [];
+    for (let i = 1; i < many; i++) if (!same(bar.shapes[i - 1], bar.shapes[i])) at.push(i * slots / many);
+    if (next && !same(bar.shapes[many - 1], next.shapes[0])) at.push(slots);
+    for (const to of at) {
+      const before = bar.ev.filter(e => e.t < to);
+      let from = to;
+      for (const e of before.slice().reverse()) {
+        if (!e.notes.length || to - e.t > 3 || e.notes.some(n => n.f > 0)) break;
+        from = e.t;
+      }
+      const last = before.length ? before.at(-1).t : -1.5;
+      if (from === to && to - last >= 2) from = Math.max(last + 1.5, to - 2.5);
+      if (from < to) out.push([from, to]);
+    }
+    return out;
+  }
+
+  // bar: {shapes, n, ev}. Draws a 445 x 816 column: chord box above its bar of tab.
+  function column(bar, lit, k = -1, hit = false, free = []) {
     const ink = lit ? c.ground : c.ink, e = k >= 0 ? bar.ev[k] : null, notes = e && hit ? e.notes : [], many = bar.shapes.length;
-    const patch = lit ? c.tabLit : c.ground, D = 35 * Math.max(.62, small);
+    // Digits shrink when the closest two events of the bar would touch.
+    const gap = Math.min(...bar.ev.slice(1).map((v, i) => (v.t - bar.ev[i].t) * SW)), digits = bar.ev.some(v => v.notes.some(n => n.f > 9)) ? 2 : 1;
+    const tight = Math.min(Math.max(.62, small), Math.max(.42, gap / (digits * 21 + 3)));
+    const patch = lit ? c.tabLit : c.ground, D = 35 * tight;
     let o = rect(8, 0, W - 16, 440, lit ? c.lit : c.card, 18);
     if (many > 1) {
       const names = bar.shapes.map(s => s.name).join(' → '), room = (W - 45) / many, z = Math.min(.62, room / 320);
@@ -62,10 +84,15 @@ function createDiagram(theme, beats, perBeat) {
       o += text(30, 66, 58, bar.shapes[0].name, { w: 700, c: ink }) + text(W - 32, 62, 30, 'bar ' + bar.n, { a: 'end', c: lit ? c.litDim : c.dim });
       o += box(98, 132, bar.shapes[0], 1, lit, e ? e.ov : {}, notes);
     }
-    if (lit) o += rect(8, 446, W - 8, 336, c.tabLit, 10);
+    if (lit) o += rect(8, 446, W - 8, 362, c.tabLit, 10);
     for (let i = 0; i < 6; i++) o += line(8, TY + i * TS, W + 8, TY + i * TS, c.line);
     o += line(8, TY, 8, TY + 5 * TS, c.ink, 3);
     for (let i = 0; i < slots; i++) { const m = i % perBeat; o += text(stepX(i), 772, m ? 26 : 30, stepLabel(i), { a: 'middle', c: m ? c.dim : c.ink, w: m ? 400 : 700 }); }
+    for (const [from, to] of free) {                               // MOVE: time to change shape
+      const a = stepX(from), b = to >= slots ? W - 4 : stepX(to) - 6, mid = (a + b) / 2, wide = b - a > 104;
+      o += line(a, 794, b, 794, c.accent, 3) + line(b - 9, 787, b, 794, c.accent, 3) + line(b - 9, 801, b, 794, c.accent, 3);
+      if (wide) o += rect(mid - 36, 782, 72, 24, patch) + text(mid, 802, 22, 'MOVE', { a: 'middle', w: 700, c: c.accent });
+    }
     bar.ev.forEach((v, j) => {
       const X = X0 + v.t * SW, on = lit && j === k && hit;
       if (v.kind === 'tap') {
@@ -73,11 +100,15 @@ function createDiagram(theme, beats, perBeat) {
         o += text(X, 733, 26 * small, 'tap', { a: 'middle', c: on ? c.now : c.ink, w: 600 });
         return;
       }
-      const tied = v.notes.some(n => n.art === 'h' || n.art === 'p');
+      const tied = v.notes.some(n => 'hps'.includes(n.art || '-'));
       v.notes.forEach(n => {
-        const Y = TY + (n.s - 1) * TS, w = (String(n.f).length > 1 ? 40 : 26) * Math.max(.62, small);
+        const Y = TY + (n.s - 1) * TS, w = (String(n.f).length > 1 ? 40 : 26) * tight;
         o += on ? rect(X - w / 2 - 2, Y - 19, w + 4, 38, n.opt ? c.accent : c.now, 7) : rect(X - w / 2, Y - 17, w, 34, patch);
         o += text(X, Y + D * .35, D, n.f, { a: 'middle', w: 700, c: on ? c.ground : n.opt ? c.accent : c.ink });
+        if (n.art === 's') {                                       // a slanted line from the fret it slides from
+          const was = bar.ev.slice(0, j).reverse().map(e => e.notes.find(q => q.s === n.s)).find(Boolean), up = !was || was.f <= n.f ? 1 : -1;
+          o += line(X - Math.max(w / 2 + 14, SW * .6), Y + 9 * up, X - w / 2 - 2, Y - 9 * up, n.opt ? c.accent : c.ink, 3);
+        }
         if (n.art === 'h' || n.art === 'p') o += text(X - SW / 4, Y - 12, 25, n.art, { a: 'middle', w: 600, c: n.opt ? c.accent : c.ink });
       });
       if (v.notes.some(n => n.art === 'm')) o += text(X, 470, 20 * small, 'mute', { a: 'middle', w: 600, c: c.dim });
@@ -86,11 +117,11 @@ function createDiagram(theme, beats, perBeat) {
         const dn = v.kind === 'down', y1 = dn ? 712 : 738, y2 = dn ? 738 : 712, w = v.acc ? 6 : 3.5, m = dn ? -9 : 9;
         o += line(X, y1, X, y2, col, w) + line(X, y2, X - 9, y2 + m, col, w) + line(X, y2, X + 9, y2 + m, col, w);
       } else if (!tied || v.notes.length > 1) {
-        const l = [...new Set(v.notes.filter(n => n.art !== 'h' && n.art !== 'p').map(n => n.s > 3 ? 'p' : 'aami'[n.s] || 'a'))].join('');
+        const l = [...new Set(v.notes.filter(n => !'hps'.includes(n.art || '-')).map(n => n.s > 3 ? 'p' : 'aami'[n.s] || 'a'))].join('');
         o += text(X, 736, 28 * small, l, { a: 'middle', w: 600, c: col });
       }
     });
     return o;
   }
-  return { W, H, column, stepX, slots };
+  return { W, H, column, moves, stepX, slots };
 }

@@ -33,12 +33,12 @@ def midi(text):
 
 
 class _Ear:
-    def __init__(self, x, step, tuning=0, cents=0.):
+    def __init__(self, x, step, tuning=0, cents=0., frets=12):
         self.x, self.W = x, int(np.clip(1.1 * step * SR, 2048, 4096))      # a shorter look when steps are close together
         f = np.fft.rfftfreq(8192, 1 / SR)
         self.k = (f > 60) & (f < 2500)
         self.f, self.win = f[self.k], np.hanning(self.W)
-        self.midi = np.arange(OPEN[6] + tuning, OPEN[1] + tuning + 13)
+        self.midi = np.arange(OPEN[6] + tuning, OPEN[1] + tuning + frets + 1)
         width = SR / self.W * .85
         D = []
         for m in self.midi:

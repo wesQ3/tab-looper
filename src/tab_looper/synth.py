@@ -73,11 +73,15 @@ class Guitar:
                 continue
             p = SR / (440 * 2 ** ((OPEN[s] + f + self.tuning - 69) / 12))
             per[a:b] = p
+            if art == "s" and i and evs[i - 1][1] is not None:    # the finger travels, arriving on the beat
+                k = min(int(.07 * SR), a - int(evs[i - 1][0] * SR))
+                if k > 1:
+                    per[a - k:a] = np.geomspace(per[a - k], p, k)
             g[a:b] = 10 ** (-3 * p / SR / (.42 if art == "m" else RING[s] * .93 ** f))
-            if i + 1 < len(evs) and evs[i + 1][3] not in ("h", "p"):
+            if i + 1 < len(evs) and evs[i + 1][3] not in ("h", "p", "s"):
                 g[max(a, b - int(.012 * SR)):b] = .75             # the finger lands before it plucks again
             L = int(round(p))
-            br = {"m": .10, "h": .16, "p": .22}.get(art, .20 + .32 * vel)
+            br = {"m": .10, "h": .16, "p": .22, "s": .12}.get(art, .20 + .32 * vel)
             z = np.random.default_rng(100 * s + f).standard_normal(L * 2)
             for _ in range(2):
                 z = lfilter([br], [1, br - 1], z)
@@ -88,7 +92,7 @@ class Guitar:
             w = w[:L] - w[:L].mean()
             w *= np.hanning(L + 16)[8:-8] ** .15
             w *= .42 * (L / 220) ** .25 / (w.std() + 1e-9) * vel
-            w *= {"h": .34, "p": .42, "m": .95}.get(art, 1.) * (1.18 if s <= 2 else 1.)
+            w *= {"h": .34, "p": .42, "m": .95, "s": .12}.get(art, 1.) * (1.18 if s <= 2 else 1.)
             e = min(self.n, a + L)
             exc[a:e] += w[:e - a]
         return _string(exc, per, g, DULL[s])

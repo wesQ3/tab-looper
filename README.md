@@ -2,11 +2,12 @@
 
 Measure a recording, find the notes in it, write a guitar arrangement for it, and build a practice page that loops the song in sync with chord boxes and tab.
 
+- **Alignment:** matches a written tab to its recording, finds the rhythm, repeats and tuning, and lists where the two disagree
 - **Analysis:** tempo (steady or drifting), bar times, tuning, key, chords, sections, level and groove
 - **Transcription:** the notes that start on each step, with a string and fret for each
-- **Notation:** one short line of text per bar, for picking, strumming, hammer-ons, palm mutes and optional flourishes
+- **Notation:** one short line of text per bar, for picking, strumming, hammer-ons, slides, palm mutes and optional flourishes
 - **Guitar track:** a plucked-string model plays the arrangement, following the recording's own bar times
-- **Practice page:** loops of 1, 2, 4 or 8 bars, 50% to 100% speed, section picker, song / guitar / both, and a timing nudge
+- **Practice page:** loops of 1, 2, 4 or 8 bars, 50% to 100% speed or a build-up through 50, 75 and 100%, beat clicks, count-in, section picker, song / guitar / both, and a timing nudge. An arrow marks where your hand is free to change shape
 
 The practice page never contains the recording. Each listener loads their own copy, which plays from their device and is not uploaded.
 
@@ -29,7 +30,20 @@ To run without installing, use `uv run tab-looper` in place of `tab-looper`.
 
 Open the address it prints, tap **Load the song** and choose `demo/recording.mp3`. The demo song is original to this package.
 
-## Use it on a song
+## If you have a tab
+
+    tab-looper align song.mp3 tab.txt -o song.json --title "My song"
+    tab-looper build song.json -o site
+
+This is far more reliable than finding the notes by ear. The tab is plain text, with six lines of dashes and fret numbers, highest string on top. Chord names above the lines are used if they are there. The tab does not need to show the rhythm, because that comes from the recording.
+
+- **Repeats and tuning** are found for you. Check the line `Tab lines played`, and correct it with `--form 1,2,1-4` if it is wrong. `--tuning` and `--meter` can be set too.
+- **Beats a bar** can be a judgement call: steady triplets in 4 look the same as eighths in 6. The report names a close second, and `--meter 4` chooses it.
+- **Match** compares your tab with the same tab in wrong tunings. If it says WEAK, the recording is probably another arrangement.
+- **Where they disagree** lists notes that are missing, added or swapped. Check them by ear. The song file keeps what the tab says, so change it there if you agree with the recording. `--report FILE` saves the list.
+- **Guesses** are notes with almost nothing in the recording to match. The report says how many there are and where.
+
+## If you only have the recording
 
 1. **Measure.** `tab-looper analyse song.mp3 --tuning -2 -o analysis.json`
    `--tuning` is your guitar in semitones from standard: `-2` is down a whole step, `3` is capo 3. Chords are then named as the shapes you finger.
@@ -49,6 +63,8 @@ Open the address it prints, tap **Load the song** and choose `demo/recording.mp3
 ## What it can't do
 
 - Transcription is a draft. Drums, singing and dense mixes add wrong notes. Strings played again while they still ring, as in fast strumming, are often missed. Bends, slides and lyrics aren't found.
+- Alignment finds the rhythm of loosely timed playing less surely than where the notes fall. Check triplets and fast runs.
+- Alignment needs a tab of the same arrangement, in standard tuning or with every string moved by the same amount. It can't skip a passage that the tab leaves out. Repeat signs and "x2" are ignored, since repeats are found from the recording. Lines that are nearly the same can be mistaken for each other.
 - Chords are measured as major or minor only. Sevenths, suspensions and slash chords are yours to add.
 - One meter per song. Tempo may drift by a few percent, but sudden tempo changes need `bar_times` written by hand.
 - Dense or distorted mixes give more close calls.
@@ -69,6 +85,8 @@ In the browser, `web/diagram.js` draws one bar as SVG and `web/player.js` runs t
 
 | File | Job |
 |---|---|
+| `tabtext.py` | Reading a plain text tab |
+| `align.py` | Matching a tab to a recording, and comparing them |
 | `analysis.py` | Tempo, beats, chords, sections |
 | `transcribe.py` | The notes, and where to play them |
 | `notation.py` | Chord shapes and the picking notation |
