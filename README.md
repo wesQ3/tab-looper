@@ -4,7 +4,7 @@ Measure a recording, find the notes in it, write a guitar arrangement for it, an
 
 - **Alignment:** matches a written tab to its recording, finds the rhythm, repeats and tuning, and lists where the two disagree
 - **Analysis:** tempo (steady or drifting), bar times, tuning, key, chords, sections, level and groove
-- **Transcription:** the notes that start on each step, with a string and fret for each
+- **Transcription:** the notes that start on each step, with a string and fret for each. An [optional neural network](#better-note-finding-optional) finds more of them
 - **Notation:** one short line of text per bar, for picking, strumming, hammer-ons, slides, palm mutes and optional flourishes
 - **Guitar track:** a plucked-string model plays the arrangement, following the recording's own bar times
 - **Practice page:** loops of 1, 2, 4 or 8 bars, 50% to 100% speed or a build-up through 50, 75 and 100%, beat clicks, count-in, section picker, song / guitar / both, and a timing nudge. An arrow marks where your hand is free to change shape
@@ -20,6 +20,18 @@ Needs [uv](https://docs.astral.sh/uv/getting-started/installation/) and [ffmpeg]
 uv downloads Python if you need it (3.10 or later) and puts `tab-looper` on your PATH.
 
 To run without installing, use `uv run tab-looper` in place of `tab-looper`.
+
+### Better note finding (optional)
+
+    uv tool install ".[riley]"
+
+This adds [Riley](https://huggingface.co/xavriley/midi-transcription-models), a neural network trained on real guitar recordings, which `transcribe` then uses by itself. It hears far more of a strummed part. Without installing, use `uv run --extra riley tab-looper`.
+
+- **Choosing:** `transcribe --method riley` or `--method built-in` picks one. Left out, it is Riley if installed.
+- **Size:** it brings in PyTorch, over 1 GB once unpacked. No graphics card is needed.
+- **First use** downloads the 99 MB weights, checks them against a known checksum and keeps the 41 MB it needs in `~/.cache/tab-looper` (`TAB_LOOPER_CACHE` changes the folder). After that it works offline.
+- **Safety:** the weights are published as a pickle, a format that can run code when opened. They are opened with PyTorch's restricted loader, kept as safetensors, and the pickle is deleted.
+- **Privacy:** your recording stays on your computer.
 
 ## Try it
 
@@ -53,7 +65,7 @@ This is far more reliable than finding the notes by ear. The tab is plain text, 
    - The sections. Name them with `--sections "Intro:1-16,Verse:17-32"`.
    - Chords marked `?`. The likeliest alternative is listed.
 3. **Transcribe the notes.** `tab-looper transcribe song.mp3 analysis.json`
-   This adds the notes to the analysis. It works best on one or two guitars, and bars in sections with the same name are compared to steady the result ("Verse 1" and "Verse 2" count as the same). `--steps 4` listens for sixteenth notes in 4/4. Skip this step if you would rather write your own part.
+   This adds the notes to the analysis. It works best on one or two guitars, and bars in sections with the same name are compared to steady the result ("Verse 1" and "Verse 2" count as the same). `--steps 4` listens for sixteenth notes in 4/4. With the Riley extra each bar is heard by itself, and `--method built-in` goes back to the usual way. Skip this step if you would rather write your own part.
 4. **Start a song file.** `tab-looper new analysis.json --title "My Song" -o song.json`
 5. **Edit the parts** in `song.json`. After a transcription each bar has its notes; otherwise it has a plain strum. Check the notes by ear, and the chord names and fingerings too. See [docs/song-format.md](docs/song-format.md). `tab-looper check song.json` points to the bar of any mistake.
 6. **Build.** `tab-looper build song.json -o site`. Host the folder anywhere that serves files.
@@ -62,7 +74,7 @@ This is far more reliable than finding the notes by ear. The tab is plain text, 
 
 ## What it can't do
 
-- Transcription is a draft. Drums, singing and dense mixes add wrong notes. Strings played again while they still ring, as in fast strumming, are often missed. Bends, slides and lyrics aren't found.
+- Transcription is a draft. Drums, singing and dense mixes add wrong notes. Strings played again while they still ring, as in fast strumming, are often missed without the Riley extra. Riley was trained on guitar alone, so singing may still mislead it. Bends, slides and lyrics aren't found.
 - Alignment finds the rhythm of loosely timed playing less surely than where the notes fall. Check triplets and fast runs.
 - Alignment needs a tab of the same arrangement, in standard tuning or with every string moved by the same amount. It can't skip a passage that the tab leaves out. Repeat signs and "x2" are ignored, since repeats are found from the recording. Lines that are nearly the same can be mistaken for each other.
 - Chords are measured as major or minor only. Sevenths, suspensions and slash chords are yours to add.
@@ -89,6 +101,7 @@ In the browser, `web/diagram.js` draws one bar as SVG and `web/player.js` runs t
 | `align.py` | Matching a tab to a recording, and comparing them |
 | `analysis.py` | Tempo, beats, chords, sections |
 | `transcribe.py` | The notes, and where to play them |
+| `riley.py` | The optional neural network that finds notes |
 | `notation.py` | Chord shapes and the picking notation |
 | `song.py` | Song file, bar order, bar times |
 | `synth.py` | The guitar sound |
@@ -99,4 +112,8 @@ In the browser, `web/diagram.js` draws one bar as SVG and `web/player.js` runs t
 
     uv run --extra test pytest
 
-The browser test needs Chrome or Chromium, and is skipped without it.
+The browser test needs Chrome or Chromium, and is skipped without it. Add `--extra riley` to test that part too. The tests never download the weights, so the ones that need them are skipped until you have used Riley once.
+
+## Credits
+
+The optional weights are by Xavier Riley and others, published under the MIT licence: [High Resolution Guitar Transcription via Domain Adaptation](https://arxiv.org/abs/2402.15258) and [GAPS](https://arxiv.org/abs/2408.08653). The network is from [Kong et al.](https://arxiv.org/abs/2010.01815)

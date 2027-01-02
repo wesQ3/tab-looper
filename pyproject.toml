@@ -14,10 +14,20 @@ dependencies = ["numpy>=1.24", "scipy>=1.10", "numba>=0.59"]
 keywords = ["guitar", "practice", "tab", "chords", "music", "tempo"]
 
 [project.optional-dependencies]
+riley = ["torch>=2.6", "safetensors>=0.4"]
 test = ["pytest", "playwright"]
 
 [project.scripts]
 tab-looper = "tab_looper.cli:main"
+
+# The processor-only build of PyTorch is far smaller. On a Mac the usual one already is.
+[tool.uv.sources]
+torch = { index = "pytorch-cpu", marker = "sys_platform != 'darwin'" }
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
 
 [tool.setuptools.packages.find]
 where = ["src"]

@@ -2,8 +2,10 @@
 
 For every step, the sound just before it and the sound just after it are each explained as a mix of guitar notes.
 Notes that grew are the ones that started there. It works best on one or two guitars. Drums and singing add errors,
-and a string played again while it still rings loudly, as in fast strumming, is often missed.
+and a string played again while it still rings loudly, as in fast strumming, is often missed. `riley.py` is an optional
+and better ear, and `place` puts what it hears in the same form.
 """
+import importlib.util
 import re
 
 import numpy as np
@@ -112,6 +114,32 @@ def transcribe(x, a, steps=2):
             if sure or maybe:
                 ev.append(dict(step=k, notes=sure, maybe=maybe))
         bars.append(ev)
+    return dict(steps=steps, bars=bars)
+
+
+def has_riley():
+    """Is the optional `riley` extra installed?"""
+    return all(importlib.util.find_spec(m) for m in ("torch", "safetensors"))
+
+
+def place(heard, a, steps=2, sure=.5, maybe=.2):
+    """What `transcribe` gives, from notes found another way: [(seconds, midi, sureness)]. Each goes to its nearest step."""
+    if not 1 <= steps <= 4 or a["meter"] * steps > 32:
+        raise ValueError("Use 1-4 steps a beat and at most 32 a bar.")
+    T, n, low = np.array(a["bar_times"]), a["meter"] * steps, a.get("tuning", 0)
+    last = (len(T) - 1) * n
+    at = np.interp(np.arange(last + 1) / n, np.arange(len(T)), T)
+    best = {}
+    for t, m, v in heard:
+        k = int(np.abs(at - t).argmin())
+        near = at[min(k + 1, last)] - at[min(k, last - 1)]
+        if k < last and abs(at[k] - t) <= near / 2 + 1e-6 and OPEN[6] + low <= m <= OPEN[1] + low + 15 and v >= maybe:
+            best[k, m] = max(v, best.get((k, m), 0))
+    bars = [[] for _ in T[1:]]
+    for k in sorted({k for k, _ in best}):
+        here = sorted((m, v) for (q, m), v in best.items() if q == k)
+        bars[k // n].append(dict(step=k % n, notes=[name(m) for m, v in here if v >= sure],
+                                 maybe=[name(m) for m, v in here if v < sure]))
     return dict(steps=steps, bars=bars)
 
 

@@ -1,4 +1,7 @@
+import hashlib
 import json
+import os
+import pickle
 import shutil
 import threading
 
@@ -69,7 +72,10 @@ def test_start_file_round_trip(found):
 def _notes_right(song, x, sections):
     """Share of found notes that were played, and share of played notes that were found."""
     a = dict(bar_times=song.times, meter=song.beats, tuning=song.tuning, sections=sections)
-    found = transcribe.transcribe(x, a, song.per_beat)
+    return _share(song, transcribe.transcribe(x, a, song.per_beat))
+
+
+def _share(song, found):
     hit = got = want = 0
     for (f, k), bar in zip(song.order, found["bars"]):
         played = {(e["t"], synth.OPEN[n["s"]] + n["f"] + song.tuning) for e in song.bar(f["part"], k, f["plain"])[1] for n in e["notes"]}
@@ -92,6 +98,118 @@ def test_transcribes_through_a_band():
     x, _ = _band()
     right, complete = _notes_right(Song(demo.SONG), x, [dict(label="A", start=0, bars=32)])
     assert right > .8 and complete > .45                            # strums over ringing strings are often missed
+
+
+def test_places_heard_notes_on_steps():
+    a = dict(bar_times=[1., 3., 5.], meter=4, tuning=-2)
+    heard = [(.97, 45, .9), (1.02, 45, .6), (1.26, 50, .3), (1.24, 57, .8), (2.98, 52, .9), (4.7, 52, .1), (1., 37, .9), (1., 90, .9),
+             (.5, 45, .9), (5.01, 45, .9), (7., 45, .9)]                   # the last six are faint, off the guitar or off the song
+    b = transcribe.place(heard, a, 2)["bars"]
+    assert b == [[dict(step=0, notes=["A2"], maybe=[]), dict(step=1, notes=["A3"], maybe=["D3"])], [dict(step=0, notes=["E3"], maybe=[])]]
+    assert transcribe.place([], a, 2)["bars"] == [[], []]
+    with pytest.raises(ValueError):
+        transcribe.place([], a, 5)
+
+
+def test_riley_must_be_installed_to_be_chosen(tmp_path, monkeypatch, capsys):
+    (tmp_path / "a.json").write_text("{}")
+    monkeypatch.setattr(transcribe, "has_riley", lambda: False)
+    assert cli.main(["transcribe", "x.mp3", str(tmp_path / "a.json"), "--method", "riley"]) == 1
+    assert ".[riley]" in capsys.readouterr().err
+
+
+@pytest.fixture
+def riley():
+    pytest.importorskip("torch")
+    pytest.importorskip("safetensors")
+    from tab_looper import riley
+    return riley
+
+
+def _published(riley, path, extra=None):
+    """A file like the published one, with made-up numbers: a pickle that also holds numpy arrays and parts we do not use."""
+    import torch
+    sd = riley.Net().state_dict()
+    sd["logmel_extractor.melW"] = sd.pop("mel") + 1
+    sd["frame_model.fc.weight"] = torch.zeros(3)
+    torch.save(dict(model=sd, iteration=1, sampler=extra or dict(order=np.arange(4), seen=np.zeros(2, "f4"))), path)
+
+
+class _Trap:
+    """Makes a folder when a careless loader opens it."""
+
+    def __init__(self, path):
+        self.path = path
+
+    def __reduce__(self):
+        return os.mkdir, (self.path,)
+
+
+def test_riley_converts_without_running_code(riley, tmp_path):
+    import torch
+    _published(riley, tmp_path / "ok.pth")
+    riley.convert(tmp_path / "ok.pth", tmp_path / "ok.safetensors")
+    assert riley.load(tmp_path / "ok.safetensors").mel.min() == 1
+    _published(riley, tmp_path / "bad.pth", _Trap(str(tmp_path / "ran")))
+    with pytest.raises(pickle.UnpicklingError):
+        riley.convert(tmp_path / "bad.pth", tmp_path / "bad.safetensors")
+    assert not (tmp_path / "ran").exists() and sorted(p.name for p in tmp_path.iterdir()) == ["bad.pth", "ok.pth", "ok.safetensors"]
+    torch.load(tmp_path / "bad.pth", weights_only=False)
+    assert (tmp_path / "ran").exists()                              # so the trap does work
+
+
+def test_riley_downloads_once_and_keeps_no_pickle(riley, tmp_path, monkeypatch, capsys):
+    _published(riley, tmp_path / "site.pth")
+    monkeypatch.setenv("TAB_LOOPER_CACHE", str(tmp_path / "cache"))
+    monkeypatch.setattr(riley, "URL", (tmp_path / "site.pth").as_uri())
+    with pytest.raises(RuntimeError, match="not the expected file"):
+        riley.weights()
+    assert not list((tmp_path / "cache").iterdir())
+    monkeypatch.setattr(riley, "SHA256", hashlib.sha256((tmp_path / "site.pth").read_bytes()).hexdigest())
+    kept = riley.weights()
+    assert [p.name for p in (tmp_path / "cache").iterdir()] == [kept.name]
+    (tmp_path / "site.pth").unlink()
+    capsys.readouterr()
+    assert riley.weights() == kept and not capsys.readouterr().err    # no second download
+    kept.write_bytes(b"cut short")
+    with pytest.raises(RuntimeError, match="damaged"):
+        riley.load()
+    kept.unlink()
+    with pytest.raises(RuntimeError, match="--method built-in"):
+        riley.weights()
+
+
+def test_riley_places_peaks_between_frames(riley):
+    P = np.zeros((40, 88), "f4")
+    P[9:14, 45 - riley.LOW] = [.1, .5, .9, .7, .2]                    # leans late
+    P[20:25, 50 - riley.LOW] = [.02, .04, .06, .04, .02]              # too faint
+    (t, m, v), = riley.peaks(P)
+    assert m == 45 and .11 < t < .115 and v == pytest.approx(.9)
+
+
+@pytest.mark.parametrize("seconds", [3, 10, 10.5, 27])
+def test_riley_covers_the_whole_recording(riley, seconds):
+    """Each frame must come from the right moment, however the recording is cut into ten-second looks."""
+    import torch
+    x = np.arange(int(seconds * riley.SR), dtype="f4")
+    net = lambda q: (q[:, ::160] / riley.SR)[:, :, None].expand(-1, -1, 88)[:, [*range(1000), 999]]
+    got = riley.starts(x, net)[:int(seconds * 100), 0]
+    assert np.allclose(got, np.arange(len(got)) / 100, atol=1e-3)
+
+
+@pytest.mark.parametrize("cents", [0, 45])
+def test_riley_hears_strums(riley, cents):
+    """Runs only where the weights have been downloaded, so that tests never fetch them."""
+    if not (riley.folder() / riley.FILE).exists():
+        pytest.skip("needs the Riley weights")
+    s = Song(dict(demo.SONG, bar1=.5, form=demo.SONG["form"][1:3]))
+    g = np.concatenate([np.zeros(synth.SR // 2), synth.render_song(s).mean(1)])
+    speed = 2 ** (cents / 1200)
+    x = resample_poly(g, 160, round(441 * speed)).astype("f4")
+    a = dict(bar_times=[t * 441 / round(441 * speed) for t in s.times], meter=4)
+    found = transcribe.place(riley.listen(x, cents), a, 2)
+    right, complete = _share(s, found)
+    assert right > .85 and complete > .85
 
 
 def test_fretting_and_song_line():
@@ -301,7 +419,7 @@ def test_cli(tmp_path, capsys):
     p = str(tmp_path)
     assert cli.main(["demo", p]) == 0
     assert cli.main(["analyse", p + "/recording.mp3", "-o", p + "/a.json", "--sections", "Verse:1-8,Chorus:9-16"]) == 0
-    assert cli.main(["transcribe", p + "/recording.mp3", p + "/a.json"]) == 0
+    assert cli.main(["transcribe", p + "/recording.mp3", p + "/a.json", "--method", "built-in"]) == 0
     assert "bar 1 " in capsys.readouterr().out
     assert cli.main(["new", p + "/a.json", "-o", p + "/s.json"]) == 0
     assert "play" in Song.load(p + "/s.json").d["parts"]["part_Verse"][0]

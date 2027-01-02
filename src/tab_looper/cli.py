@@ -95,6 +95,8 @@ def main(argv=None):
     q.add_argument("analysis", help="the file analyse wrote")
     q.add_argument("-o", "--out", help="write here instead of updating the analysis")
     q.add_argument("--steps", type=int, default=2, choices=(1, 2, 3, 4), help="places to listen in each beat (default 2)")
+    q.add_argument("--method", default="auto", choices=("auto", "riley", "built-in"),
+                   help="how to find the notes: riley, a neural network that needs the riley extra, or built-in (default: riley if installed)")
     q = sub.add_parser("new", help="start a song file from an analysis")
     q.add_argument("analysis")
     q.add_argument("-o", "--out", default="song.json")
@@ -146,8 +148,16 @@ def _run(a):
     elif a.cmd == "transcribe":
         from . import transcribe
         d = json.loads(Path(a.analysis).read_text(encoding="utf-8"))
-        print("Listening for notes...", file=sys.stderr)
-        d["notes"] = transcribe.transcribe(audio.load(a.audio), d, a.steps)
+        if a.method == "riley" and not transcribe.has_riley():
+            raise ValueError('The riley extra is not installed. Add it with: uv tool install ".[riley]"')
+        if a.method == "built-in" or not transcribe.has_riley():
+            print("Listening for notes...", file=sys.stderr)
+            d["notes"] = transcribe.transcribe(audio.load(a.audio), d, a.steps)
+        else:
+            from . import riley
+            net = riley.load()
+            print("Listening for notes with Riley...", file=sys.stderr)
+            d["notes"] = transcribe.place(riley.listen(audio.load(a.audio, riley.SR), d.get("tuning_cents", 0.), net), d, a.steps)
         print(transcribe.report(d["notes"], d["meter"]))
         _write(a.out or a.analysis, d)
     elif a.cmd == "new":
